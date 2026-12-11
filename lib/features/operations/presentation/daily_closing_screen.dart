@@ -9,13 +9,8 @@ import '../../help/help_button.dart';
 import '../../help/help_content.dart';
 
 class DailyClosingScreen extends StatefulWidget {
-  const DailyClosingScreen({
-    super.key,
-    required this.repository,
-    this.walletServicesAllowed = true,
-  });
+  const DailyClosingScreen({super.key, required this.repository});
   final OperationsRepository repository;
-  final bool walletServicesAllowed;
   @override
   State<DailyClosingScreen> createState() => _State();
 }
@@ -136,10 +131,7 @@ class _State extends State<DailyClosingScreen> {
                 ),
               ),
               const SizedBox(height: 16),
-              DailyClosingOverview(
-                summary: x,
-                walletServicesAllowed: widget.walletServicesAllowed,
-              ),
+              DailyClosingOverview(summary: x),
               const Divider(height: 40),
               Row(
                 children: [
@@ -227,7 +219,7 @@ class _State extends State<DailyClosingScreen> {
     if (saved != null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('This day is already closed and read-only.'),
+          content: Text('This day is already closed and cannot be edited.'),
         ),
       );
       return;
@@ -251,7 +243,7 @@ class _State extends State<DailyClosingScreen> {
         icon: const Icon(Icons.lock_clock_outlined),
         title: const Text('Close this day?'),
         content: Text(
-          'This saves the full Daily Closing summary as a read-only record, including all posted cash and wallet movements. Later cancellations or fixes remain visible in transaction history, but will not change this closed record.${isToday ? ' You are closing today before midnight. Any sales or expenses entered later today will not appear in this saved closing. Finish today’s entries first.' : ''}',
+          'This saves the day’s cash, GCash, Maya, and other totals. Later cancellations or fixes will still appear in transaction history, but this saved closing will not change.${isToday ? ' If you add more sales or expenses today, they will not appear in this closing. Finish today’s entries first.' : ''}',
         ),
         actions: [
           TextButton(
@@ -284,7 +276,9 @@ class _State extends State<DailyClosingScreen> {
     setState(reload);
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('Daily Closing saved as a read-only snapshot.'),
+        content: Text(
+          'Daily Closing saved. Later changes will not change this record.',
+        ),
       ),
     );
   }
@@ -324,10 +318,7 @@ class _State extends State<DailyClosingScreen> {
                   style: Theme.of(c).textTheme.bodySmall,
                 ),
                 const SizedBox(height: 12),
-                DailyClosingOverview(
-                  summary: summary,
-                  walletServicesAllowed: widget.walletServicesAllowed,
-                ),
+                DailyClosingOverview(summary: summary),
               ],
             ),
           ),

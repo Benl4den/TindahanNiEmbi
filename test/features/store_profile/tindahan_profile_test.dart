@@ -149,7 +149,11 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('change-store-photo')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Choose from gallery'));
-      await tester.pumpAndSettle();
+      await _waitForSaveEnabled(tester);
+      expect(
+        await tester.runAsync(() => settings.storePhotoPickPending),
+        isFalse,
+      );
       await tester.tap(find.text('Save Changes'));
       await _flush(tester);
       expect(find.text('Updated Store'), findsWidgets);
@@ -223,13 +227,17 @@ void main() {
       expect(find.text('Take photo'), findsOneWidget);
       expect(find.text('Choose from gallery'), findsOneWidget);
       await tester.tap(find.text('Take photo'));
-      await _flush(tester);
+      await _waitForPhotoActionEnabled(tester);
       final afterCamera = (await tester.runAsync(() => settings.storeProfile))!;
       expect(afterCamera.storePhotoPath, cameraPhoto);
       expect(afterCamera.storeName, 'Embi Store');
       expect(afterCamera.ownerName, 'Maria');
       expect(afterCamera.contactNumber, '09170000000');
       expect(afterCamera.address, 'Purok 1');
+      expect(
+        await tester.runAsync(() => settings.storePhotoPickPending),
+        isFalse,
+      );
       expect(photos.cameraCalls, 1);
       expect(photos.galleryCalls, 0);
       expect(photos.deletedPaths, contains(original));
@@ -241,11 +249,15 @@ void main() {
       await tester.tap(find.byIcon(Icons.camera_alt_outlined));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Choose from gallery'));
-      await _flush(tester);
+      await _waitForPhotoActionEnabled(tester);
       final afterGallery = (await tester.runAsync(
         () => settings.storeProfile,
       ))!;
       expect(afterGallery.storePhotoPath, galleryPhoto);
+      expect(
+        await tester.runAsync(() => settings.storePhotoPickPending),
+        isFalse,
+      );
       expect(photos.galleryCalls, 1);
       expect(photos.deletedPaths, contains(cameraPhoto));
       expect(tester.takeException(), isNull);
@@ -254,10 +266,14 @@ void main() {
       await tester.tap(find.byIcon(Icons.camera_alt_outlined));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Take photo'));
-      await _flush(tester);
+      await _waitForPhotoActionEnabled(tester);
       expect(
         (await tester.runAsync(() => settings.storeProfile))!.storePhotoPath,
         galleryPhoto,
+      );
+      expect(
+        await tester.runAsync(() => settings.storePhotoPickPending),
+        isFalse,
       );
       expect(tester.takeException(), isNull);
     },
@@ -300,7 +316,35 @@ void main() {
 
 Future<void> _flush(WidgetTester tester) async {
   await tester.runAsync(
-    () => Future<void>.delayed(const Duration(milliseconds: 150)),
+    () => Future<void>.delayed(const Duration(milliseconds: 500)),
   );
   await tester.pumpAndSettle();
+}
+
+Future<void> _waitForSaveEnabled(WidgetTester tester) async {
+  for (var attempt = 0; attempt < 30; attempt++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pumpAndSettle();
+    final button = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, 'Save Changes'),
+    );
+    if (button.onPressed != null) return;
+  }
+  fail('Store photo picker did not finish.');
+}
+
+Future<void> _waitForPhotoActionEnabled(WidgetTester tester) async {
+  for (var attempt = 0; attempt < 30; attempt++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pumpAndSettle();
+    final action = tester.widget<InkWell>(
+      find.byKey(const ValueKey('profile-photo-action')),
+    );
+    if (action.onTap != null) return;
+  }
+  fail('Store photo action did not finish.');
 }

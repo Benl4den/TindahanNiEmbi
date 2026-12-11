@@ -1,15 +1,15 @@
 import 'package:flutter/material.dart';
 
-class ProOverviewMetric {
-  const ProOverviewMetric(this.label, this.value, this.icon, this.accent);
+class ModuleOverviewMetric {
+  const ModuleOverviewMetric(this.label, this.value, this.icon, this.accent);
   final String label, value;
   final IconData icon;
   final Color accent;
 }
 
-/// A shared themed summary for the three specialist Pro modules.
-class ProOverviewPanel extends StatelessWidget {
-  const ProOverviewPanel({
+/// A shared themed summary for the three specialist modules.
+class ModuleOverviewPanel extends StatelessWidget {
+  const ModuleOverviewPanel({
     super.key,
     required this.title,
     required this.subtitle,
@@ -17,7 +17,7 @@ class ProOverviewPanel extends StatelessWidget {
   });
 
   final String title, subtitle;
-  final List<ProOverviewMetric> metrics;
+  final List<ModuleOverviewMetric> metrics;
 
   @override
   Widget build(BuildContext context) {

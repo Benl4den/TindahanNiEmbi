@@ -40,14 +40,6 @@ enum AppDestination {
     AppDestination.helpGuide,
   }.contains(this);
 
-  bool get proLocked => const {
-    AppDestination.managedBrands,
-    AppDestination.consignment,
-    AppDestination.gcashServices,
-    AppDestination.mayaServices,
-    AppDestination.loanManagement,
-  }.contains(this);
-
   String get section => switch (this) {
     dashboard ||
     sales ||

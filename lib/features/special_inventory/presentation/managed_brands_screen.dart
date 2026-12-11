@@ -5,11 +5,8 @@ import '../../../repositories/inventory_repository.dart';
 import '../../../repositories/product_repository.dart';
 import '../../../repositories/special_inventory_repository.dart';
 import '../../../repositories/brand_analytics_repository.dart';
-import '../../../services/feature_access_service.dart';
 import '../../../services/product_photo_service.dart';
-import '../../../widgets/feature_access_builder.dart';
-import '../../../widgets/pro_feature_preview.dart';
-import '../../../widgets/pro_overview_panel.dart';
+import '../../../widgets/module_overview_panel.dart';
 import '../../../core/formatters/number_format.dart';
 import '../../../widgets/app_state_view.dart';
 import '../../help/help_button.dart';
@@ -25,7 +22,6 @@ class ManagedBrandsScreen extends StatefulWidget {
     required this.categories,
     required this.photoService,
     required this.analytics,
-    required this.access,
   });
   final SpecialInventoryRepository special;
   final ProductRepository products;
@@ -33,7 +29,6 @@ class ManagedBrandsScreen extends StatefulWidget {
   final CategoryRepository categories;
   final ProductPhotoService photoService;
   final BrandAnalyticsRepository analytics;
-  final FeatureAccessService access;
 
   @override
   State<ManagedBrandsScreen> createState() => _ManagedBrandsScreenState();
@@ -160,7 +155,6 @@ class _ManagedBrandsScreenState extends State<ManagedBrandsScreen> {
             groupName: group.name,
             lockFrozenCategory: group.code == 'SELECTA',
             analytics: widget.analytics,
-            access: widget.access,
           ),
         ),
       );
@@ -171,31 +165,7 @@ class _ManagedBrandsScreenState extends State<ManagedBrandsScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => FeatureAccessBuilder(
-    access: widget.access,
-    feature: ProFeature.managedBrandAnalytics,
-    builder: (context, allowed) => allowed
-        ? _buildPro(context)
-        : Scaffold(
-            appBar: AppBar(
-              title: _appBarTitle(context),
-              actions: const [HelpButton(topic: HelpTopicId.brands)],
-            ),
-            body: const ProFeaturePreview(
-              title: 'Understand your brands better',
-              description: 'Organize products by brand and see how each brand contributes to your store.',
-              icon: Icons.sell_outlined,
-              metrics: ['Brand Sales', 'Brand Profit', 'Total Products'],
-              benefits: [
-                'Manage individual brands',
-                'Assign products to brands',
-                'Track brand sales and profit',
-                'See brand performance',
-                'Compare which brands help you earn more',
-              ],
-            ),
-          ),
-  );
+  Widget build(BuildContext context) => _buildBrands(context);
 
   static const _headerTitle = Column(
     crossAxisAlignment: CrossAxisAlignment.start,
@@ -213,7 +183,7 @@ class _ManagedBrandsScreenState extends State<ManagedBrandsScreen> {
       ? const Text('Brands')
       : _headerTitle;
 
-  Widget _buildPro(BuildContext context) => Scaffold(
+  Widget _buildBrands(BuildContext context) => Scaffold(
     appBar: AppBar(
       title: _appBarTitle(context),
       actions: [
@@ -291,11 +261,11 @@ class _ManagedBrandsScreenState extends State<ManagedBrandsScreen> {
                       compact ? 12 : 24,
                       0,
                     ),
-                    child: ProOverviewPanel(
+                    child: ModuleOverviewPanel(
                       title: 'Brand Overview',
                       subtitle: 'A summary of your brand performance.',
                       metrics: [
-                        ProOverviewMetric(
+                        ModuleOverviewMetric(
                           'Total Brand Sales',
                           standardMoney(
                             totals.values.fold<int>(0, (n, x) => n + x.sales),
@@ -303,7 +273,7 @@ class _ManagedBrandsScreenState extends State<ManagedBrandsScreen> {
                           Icons.sell_outlined,
                           Theme.of(context).colorScheme.primary,
                         ),
-                        ProOverviewMetric(
+                        ModuleOverviewMetric(
                           'Total Brand Profit',
                           standardMoney(
                             totals.values.fold<int>(0, (n, x) => n + x.profit),
@@ -311,7 +281,7 @@ class _ManagedBrandsScreenState extends State<ManagedBrandsScreen> {
                           Icons.analytics_outlined,
                           Theme.of(context).colorScheme.tertiary,
                         ),
-                        ProOverviewMetric(
+                        ModuleOverviewMetric(
                           'Brands',
                           '${allBrands.length}',
                           Icons.inventory_2_outlined,

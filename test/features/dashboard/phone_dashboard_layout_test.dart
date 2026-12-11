@@ -7,9 +7,14 @@ import 'package:tindahan_ni_embi/database/app_database.dart';
 import 'package:tindahan_ni_embi/features/dashboard/presentation/dashboard_screen.dart';
 import 'package:tindahan_ni_embi/features/shell/app_destination.dart';
 import 'package:tindahan_ni_embi/models/product.dart';
+import 'package:tindahan_ni_embi/models/customer.dart';
 import 'package:tindahan_ni_embi/models/utang_draft.dart';
 import 'package:tindahan_ni_embi/repositories/cash_sale_repository.dart';
 import 'package:tindahan_ni_embi/repositories/category_repository.dart';
+import 'package:tindahan_ni_embi/repositories/customer_repository.dart';
+import 'package:tindahan_ni_embi/repositories/payment_repository.dart';
+import 'package:tindahan_ni_embi/repositories/reversal_repository.dart';
+import 'package:tindahan_ni_embi/repositories/utang_repository.dart';
 import 'package:tindahan_ni_embi/repositories/inventory_repository.dart';
 import 'package:tindahan_ni_embi/repositories/operations_repository.dart';
 import 'package:tindahan_ni_embi/repositories/product_repository.dart';
@@ -107,6 +112,21 @@ void main() {
       );
       await CashSaleRepository(db)
           .save([UtangItemDraft(productId: first.id, quantity: 1)]);
+      final customer = await SqliteCustomerRepository(db)
+          .create(const CustomerDraft(fullName: 'Test customer'));
+      final utang = UtangRepository(db);
+      await utang.addExistingBalance(
+        customerId: customer.id,
+        amountCentavos: 80000,
+      );
+      final duplicate = await utang.addExistingBalance(
+        customerId: customer.id,
+        amountCentavos: 10000,
+      );
+      await ReversalRepository(db)
+          .reverseUtang(duplicate, 'Duplicate entry', ownerPinAuthorized: true);
+      await PaymentRepository(db)
+          .record(customerId: customer.id, amountCentavos: 20000);
     });
     final daily = await tester.runAsync(
       () => OperationsRepository(db).daily(DateTime.now()),
@@ -134,6 +154,13 @@ void main() {
         await tester.pumpAndSettle();
         expect(
           find.text('A very long but valid neighborhood sari-sari store name'),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('phone-metric-utang')),
+            matching: find.text('₱800.00'),
+          ),
           findsOneWidget,
         );
         expect(
@@ -190,6 +217,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Dashboard'), findsOneWidget);
     expect(find.byKey(const ValueKey('phone-metric-sales')), findsNothing);
+    expect(find.text('₱800.00'), findsOneWidget);
+    expect(find.text('₱200.00'), findsOneWidget);
+    expect(find.text('₱10.00'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 }

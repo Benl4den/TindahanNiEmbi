@@ -18,6 +18,7 @@ import 'package:tindahan_ni_embi/repositories/reports_repository.dart';
 import 'package:tindahan_ni_embi/repositories/special_inventory_repository.dart';
 import 'package:tindahan_ni_embi/repositories/transaction_history_repository.dart';
 import 'package:tindahan_ni_embi/repositories/utang_repository.dart';
+import 'package:tindahan_ni_embi/services/data_integrity_service.dart';
 
 void main() {
   sqfliteFfiInit();
@@ -225,6 +226,7 @@ void main() {
       expect(summary.loanMayaPayments, 2000);
       expect(summary.loanMayaPaymentReversals, 2000);
       expect(summary.cashDifference, 0);
+      expect((await DataIntegrityService(db).check()).healthy, isTrue);
     },
   );
 
@@ -273,6 +275,7 @@ void main() {
         await analytics.topProduct(brand.code, currentMembersOnly: true),
         isNull,
       );
+      expect((await DataIntegrityService(db).check()).healthy, isTrue);
     },
   );
 

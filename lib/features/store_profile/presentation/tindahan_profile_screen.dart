@@ -13,6 +13,7 @@ enum _StorePhotoSource { camera, gallery }
 Future<String?> _pickStorePhoto(
   BuildContext context,
   StorePhotoService photos,
+  SettingsService settings,
 ) async {
   final source = await showModalBottomSheet<_StorePhotoSource>(
     context: context,
@@ -56,9 +57,14 @@ Future<String?> _pickStorePhoto(
     ),
   );
   if (source == null) return null;
-  return source == _StorePhotoSource.camera
-      ? await photos.capture()
-      : await photos.chooseFromGallery();
+  await settings.setStorePhotoPickPending(true);
+  try {
+    return source == _StorePhotoSource.camera
+        ? await photos.capture()
+        : await photos.chooseFromGallery();
+  } finally {
+    await settings.setStorePhotoPickPending(false);
+  }
 }
 
 class TindahanProfileScreen extends StatefulWidget {
@@ -76,6 +82,7 @@ class _TindahanProfileScreenState extends State<TindahanProfileScreen> {
   late final StorePhotoService _photos =
       widget.photos ?? LocalStorePhotoService();
   bool _changingPhoto = false;
+  bool _savingPhoto = false;
 
   @override
   void initState() {
@@ -110,10 +117,11 @@ class _TindahanProfileScreenState extends State<TindahanProfileScreen> {
 
   Future<void> _changePhoto(StoreProfile profile) async {
     if (_changingPhoto) return;
+    setState(() => _changingPhoto = true);
     String? selected;
     bool savedPhoto = false;
     try {
-      selected = await _pickStorePhoto(context, _photos);
+      selected = await _pickStorePhoto(context, _photos, widget.settings);
       if (selected == null) return;
       if (!mounted) {
         if (selected != profile.storePhotoPath) {
@@ -121,7 +129,7 @@ class _TindahanProfileScreenState extends State<TindahanProfileScreen> {
         }
         return;
       }
-      setState(() => _changingPhoto = true);
+      setState(() => _savingPhoto = true);
       final saved = await widget.settings.saveStoreProfile(
         StoreProfile(
           storeName: profile.storeName,
@@ -156,7 +164,12 @@ class _TindahanProfileScreenState extends State<TindahanProfileScreen> {
         );
       }
     } finally {
-      if (mounted) setState(() => _changingPhoto = false);
+      if (mounted) {
+        setState(() {
+          _changingPhoto = false;
+          _savingPhoto = false;
+        });
+      }
     }
   }
 
@@ -200,7 +213,7 @@ class _TindahanProfileScreenState extends State<TindahanProfileScreen> {
                         borderRadius: BorderRadius.circular(90),
                         child: _StorePhoto(
                           path: profile.storePhotoPath,
-                          busy: _changingPhoto,
+                          busy: _savingPhoto,
                         ),
                       ),
                     ),
@@ -341,6 +354,7 @@ class _EditTindahanProfileScreenState extends State<EditTindahanProfileScreen> {
   String? _pendingPhotoPath;
   bool _submitted = false;
   bool _saving = false;
+  bool _pickingPhoto = false;
   String? _error;
 
   @override
@@ -365,14 +379,16 @@ class _EditTindahanProfileScreenState extends State<EditTindahanProfileScreen> {
   }
 
   Future<void> _cancel() async {
-    if (_saving) return;
+    if (_saving || _pickingPhoto) return;
     await _discardPendingPhoto();
     if (mounted) Navigator.of(context).pop();
   }
 
   Future<void> _choosePhoto() async {
+    if (_pickingPhoto || _saving) return;
+    setState(() => _pickingPhoto = true);
     try {
-      final selected = await _pickStorePhoto(context, _photos);
+      final selected = await _pickStorePhoto(context, _photos, widget.settings);
       if (selected == null) return;
       if (!mounted) {
         await _photos.delete(selected);
@@ -388,11 +404,13 @@ class _EditTindahanProfileScreenState extends State<EditTindahanProfileScreen> {
       if (mounted) {
         setState(() => _error = 'Could not use that photo. Try again.');
       }
+    } finally {
+      if (mounted) setState(() => _pickingPhoto = false);
     }
   }
 
   Future<void> _save() async {
-    if (_saving) return;
+    if (_saving || _pickingPhoto) return;
     setState(() => _submitted = true);
     if (SettingsService.validateStoreName(_name.text) != null) return;
     setState(() {
@@ -446,7 +464,7 @@ class _EditTindahanProfileScreenState extends State<EditTindahanProfileScreen> {
           centerTitle: true,
           leading: IconButton(
             tooltip: 'Back',
-            onPressed: _saving ? null : _cancel,
+            onPressed: _saving || _pickingPhoto ? null : _cancel,
             icon: const Icon(Icons.arrow_back),
           ),
           title: const Text('Edit Tindahan Profile'),
@@ -463,7 +481,7 @@ class _EditTindahanProfileScreenState extends State<EditTindahanProfileScreen> {
                       Center(
                         child: InkWell(
                           key: const ValueKey('change-store-photo'),
-                          onTap: _saving ? null : _choosePhoto,
+                          onTap: _saving || _pickingPhoto ? null : _choosePhoto,
                           borderRadius: BorderRadius.circular(90),
                           child: _StorePhoto(path: _photoPath),
                         ),
@@ -543,7 +561,9 @@ class _EditTindahanProfileScreenState extends State<EditTindahanProfileScreen> {
                         Expanded(
                           flex: 2,
                           child: OutlinedButton(
-                            onPressed: _saving ? null : _cancel,
+                            onPressed: _saving || _pickingPhoto
+                                ? null
+                                : _cancel,
                             child: const Text('Cancel'),
                           ),
                         ),
@@ -551,7 +571,7 @@ class _EditTindahanProfileScreenState extends State<EditTindahanProfileScreen> {
                         Expanded(
                           flex: 3,
                           child: FilledButton(
-                            onPressed: _saving ? null : _save,
+                            onPressed: _saving || _pickingPhoto ? null : _save,
                             child: _saving
                                 ? const SizedBox(
                                     height: 18,

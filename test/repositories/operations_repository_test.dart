@@ -181,8 +181,12 @@ void main() {
     );
     await ExpenseRepository(db)
         .reverse(expense.id, reason: 'Wrong expense', ownerPinAuthorized: true);
-    await db.update('products', {'name': 'Renamed later'},
-        where: 'id=?', whereArgs: [p.id]);
+    await db.update(
+      'products',
+      {'name': 'Renamed later'},
+      where: 'id=?',
+      whereArgs: [p.id],
+    );
     final operations = OperationsRepository(db);
     final oldDay = await operations.daily(yesterday);
     final today = await operations.daily(DateTime.now());
@@ -381,6 +385,15 @@ void main() {
         ),
       );
       final repository = OperationsRepository(db);
+      await CashSaleRepository(db)
+          .save([UtangItemDraft(productId: zeroMinimum.id, quantity: 1)]);
+      final all = await repository.restock(filter: 'ALL');
+      expect(all.map((item) => item.product.id), [
+        out.id,
+        p.id,
+        zeroMinimum.id,
+        above.id,
+      ]);
       final needs = await repository.restock();
       expect(needs.map((x) => x.product.id), containsAll([p.id, out.id]));
       expect(needs.map((x) => x.product.id), isNot(contains(above.id)));
@@ -414,7 +427,10 @@ void main() {
       );
       final result = await DataIntegrityService(db).check();
       expect(result.healthy, isFalse);
-      expect(result.problems.join(), contains('stock balance'));
+      expect(
+        result.problems.join(),
+        contains('stock totals do not match their history'),
+      );
     },
   );
 }

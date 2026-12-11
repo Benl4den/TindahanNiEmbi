@@ -72,6 +72,10 @@ class PermissionService {
   }
 }
 
+class PinLockoutException extends StateError {
+  PinLockoutException() : super('Too many attempts. Try again later.');
+}
+
 class _PinRetryState {
   const _PinRetryState(this.failedAttempts, this.lockedUntil);
 
@@ -115,24 +119,25 @@ class AuthService {
     limit: 1,
   )).isNotEmpty;
   Future<void> setPin(UserRole role, String pin) async {
-    if (!RegExp(r'^\d{4}$').hasMatch(pin)) {
-      throw ArgumentError('PIN must be exactly 4 digits');
-    }
-    final random = Random.secure(),
-        salt = Uint8List.fromList(
-          List.generate(16, (_) => random.nextInt(256)),
-        ),
-        hash = _pbkdf2(utf8.encode(pin), salt, iterations, 32),
-        now = DateTime.now().toUtc().toIso8601String();
-    await db.insert('security_profiles', {
-      'role': role == UserRole.owner ? 'OWNER' : 'STAFF',
-      'pin_hash': base64Encode(hash),
-      'salt': base64Encode(salt),
-      'iterations': iterations,
-      'created_at': now,
-      'updated_at': now,
-    }, conflictAlgorithm: ConflictAlgorithm.replace);
-    await db.insert('activity_logs', {
+    final credentials = _credentials(pin);
+    final now = DateTime.now().toUtc().toIso8601String();
+    await db.transaction((txn) async {
+      await txn.insert('security_profiles', {
+        'role': role == UserRole.owner ? 'OWNER' : 'STAFF',
+        ...credentials,
+        'created_at': now,
+        'updated_at': now,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+      await _logPinChange(txn, role, now);
+    });
+  }
+
+  Future<void> _logPinChange(
+    DatabaseExecutor txn,
+    UserRole role,
+    String now,
+  ) async {
+    await txn.insert('activity_logs', {
       'event_type': 'SECURITY_PIN_CHANGED',
       'description':
           '${role == UserRole.owner ? 'Owner' : 'Staff'} PIN changed',
@@ -140,6 +145,31 @@ class AuthService {
       'created_at': now,
     });
   }
+
+  Future<bool> changeOwnerPin({
+    required String currentPin,
+    required String newPin,
+  }) => db.transaction((txn) async {
+    final retry = await _checkRetryLimit(txn);
+    final owners = await txn.query(
+      'security_profiles',
+      where: "role='OWNER'",
+      limit: 1,
+    );
+    if (owners.isEmpty || !_matches(currentPin, owners.single)) {
+      // Returning commits the failed attempt even though no PIN changed.
+      await _recordFailedAttempt(txn, retry);
+      return false;
+    }
+    final now = DateTime.now().toUtc().toIso8601String();
+    await txn.update('security_profiles', {
+      ..._credentials(newPin),
+      'updated_at': now,
+    }, where: "role='OWNER'");
+    await _writeRetryState(txn, const _PinRetryState(0, null));
+    await _logPinChange(txn, UserRole.owner, now);
+    return true;
+  });
 
   Future<List<StaffAccount>> staffAccounts({bool activeOnly = false}) async {
     final rows = await db.query(
@@ -254,28 +284,13 @@ class AuthService {
   Future<UserRole?> verify(String pin, {int? staffId}) => db.transaction((
     txn,
   ) async {
-    final retry = await _readRetryState(txn);
+    final retry = await _checkRetryLimit(txn);
     final now = DateTime.now();
-    if (retry.lockedUntil?.isAfter(now) ?? false) {
-      throw StateError('Too many attempts. Try again later.');
-    }
     final profiles = staffId == null
         ? await txn.query('security_profiles')
         : const <Map<String, Object?>>[];
     for (final row in profiles) {
-      final salt = base64Decode(row['salt']! as String),
-          expected = base64Decode(row['pin_hash']! as String),
-          actual = _pbkdf2(
-            utf8.encode(pin),
-            salt,
-            row['iterations']! as int,
-            expected.length,
-          );
-      var diff = 0;
-      for (var i = 0; i < expected.length; i++) {
-        diff |= expected[i] ^ actual[i];
-      }
-      if (diff == 0) {
+      if (_matches(pin, row)) {
         await _writeRetryState(txn, const _PinRetryState(0, null));
         final role = row['role'] == 'OWNER' ? UserRole.owner : UserRole.staff;
         await txn.insert('activity_logs', {
@@ -315,17 +330,33 @@ class AuthService {
         return UserRole.staff;
       }
     }
-    final failedAttempts =
-        (retry.lockedUntil == null ? retry.failedAttempts : 0) + 1;
-    await _writeRetryState(
-      txn,
-      _PinRetryState(
-        failedAttempts,
-        failedAttempts >= _maxFailedAttempts ? now.add(_lockDuration) : null,
-      ),
-    );
+    await _recordFailedAttempt(txn, retry);
     return null;
   });
+
+  Future<_PinRetryState> _checkRetryLimit(DatabaseExecutor txn) async {
+    final retry = await _readRetryState(txn);
+    if (retry.lockedUntil?.isAfter(DateTime.now()) ?? false) {
+      throw PinLockoutException();
+    }
+    return retry;
+  }
+
+  Future<void> _recordFailedAttempt(
+    DatabaseExecutor txn,
+    _PinRetryState retry,
+  ) {
+    final attempts = (retry.lockedUntil == null ? retry.failedAttempts : 0) + 1;
+    return _writeRetryState(
+      txn,
+      _PinRetryState(
+        attempts,
+        attempts >= _maxFailedAttempts
+            ? DateTime.now().add(_lockDuration)
+            : null,
+      ),
+    );
+  }
 
   bool _matches(String pin, Map<String, Object?> row) {
     final salt = base64Decode(row['salt']! as String);

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -18,6 +19,7 @@ import '../../../repositories/product_unit_repository.dart';
 import '../../../repositories/sale_draft_repository.dart';
 import '../../../widgets/app_search_field.dart';
 import '../../../widgets/app_alerts.dart';
+import '../../../widgets/product_grid_delegate.dart';
 import '../../../widgets/product_image.dart';
 import '../../transactions/product_selection_controller.dart';
 import 'sale_details_screen.dart';
@@ -64,7 +66,8 @@ class CashSaleScreen extends StatefulWidget {
 class _State extends State<CashSaleScreen> {
   late ProductSelectionController c;
   late List<Product> products;
-  String search = '';
+  final _search = TextEditingController();
+  final _catalogKey = GlobalKey();
   String filter = 'ALL';
   bool saving = false;
   SalesHistoryEntry? lastTransaction;
@@ -85,7 +88,13 @@ class _State extends State<CashSaleScreen> {
   bool _utangSubmitting = false;
   final Set<int> _addingProducts = {};
 
-  bool get _phoneLayout => MediaQuery.sizeOf(context).width < 900;
+  double get _textScale =>
+      math.max(1, MediaQuery.textScalerOf(context).scale(14) / 14);
+
+  bool get _phoneLayout {
+    final size = MediaQuery.sizeOf(context);
+    return size.width < 840 * _textScale || size.height < 540 * _textScale;
+  }
 
   void _showPhoneCart() {
     if (saving || c.lines.isEmpty) return;
@@ -108,6 +117,7 @@ class _State extends State<CashSaleScreen> {
   void dispose() {
     _feedbackTimer?.cancel();
     _cartScroll.dispose();
+    _search.dispose();
     super.dispose();
   }
 
@@ -779,7 +789,7 @@ class _State extends State<CashSaleScreen> {
 
   Future<void> save() async {
     if (saving || c.totalCentavos == 0) return;
-    var paymentMethod = _phoneLayout ? _phonePaymentMethod : PaymentMethod.cash;
+    var paymentMethod = _phonePaymentMethod;
     final saleTotal = c.totalCentavos;
     var received = (saleTotal / 100).toStringAsFixed(2);
     final receivedController = TextEditingController(text: received);
@@ -1014,7 +1024,14 @@ class _State extends State<CashSaleScreen> {
         );
       }
       committed = true;
-      if (mounted) setState(() => c.clear());
+      if (mounted) {
+        setState(() {
+          c.clear();
+          _phonePaymentMethod = PaymentMethod.cash;
+          _phoneCartOpen = false;
+        });
+        widget.onPhoneDetailVisibilityChanged?.call(false);
+      }
       final fresh =
           await (widget.loadProducts?.call() ?? Future.value(products));
       if (!mounted) return;
@@ -1192,16 +1209,15 @@ class _State extends State<CashSaleScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final landscape = !_phoneLayout;
-    final content = landscape
+    final content = _phoneCompletedSale != null
+        ? _phoneSuccess(_phoneCompletedSale!)
+        : !_phoneLayout
         ? Row(
             children: [
               Expanded(flex: 3, child: _catalogWithShortcut()),
               SizedBox(width: 360, child: _cart()),
             ],
           )
-        : _phoneCompletedSale != null
-        ? _phoneSuccess(_phoneCompletedSale!)
         : _phoneCartOpen
         ? _phoneCurrentSale()
         : Column(
@@ -1232,11 +1248,11 @@ class _State extends State<CashSaleScreen> {
 
   Widget _catalogWithShortcut() {
     final launcher = widget.cashServicesLauncher;
-    if (launcher == null) return _catalog();
     return Stack(
+      key: _catalogKey,
       children: [
         Positioned.fill(child: _catalog()),
-        if (MediaQuery.viewInsetsOf(context).bottom == 0)
+        if (launcher != null && MediaQuery.viewInsetsOf(context).bottom == 0)
           Positioned(right: 16, bottom: 16, child: launcher),
       ],
     );
@@ -1260,19 +1276,22 @@ class _State extends State<CashSaleScreen> {
               children: [
                 const Icon(Icons.shopping_cart_outlined, color: Colors.white),
                 const SizedBox(width: 10),
-                Text(
-                  '${c.lines.length} ${c.lines.length == 1 ? 'item' : 'items'}',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const Spacer(),
-                Text(
-                  money(c.totalCentavos),
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w700,
+                Expanded(
+                  child: DefaultTextStyle.merge(
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w700,
+                    ),
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      spacing: 8,
+                      children: [
+                        Text(
+                          '${c.lines.length} ${c.lines.length == 1 ? 'item' : 'items'}',
+                        ),
+                        Text(money(c.totalCentavos)),
+                      ],
+                    ),
                   ),
                 ),
                 const SizedBox(width: 6),
@@ -1427,12 +1446,16 @@ class _State extends State<CashSaleScreen> {
                     padding: const EdgeInsets.all(16),
                     child: Column(
                       children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text('Items (${c.lines.length})'),
-                            Text(money(c.totalCentavos)),
-                          ],
+                        SizedBox(
+                          width: double.infinity,
+                          child: Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            spacing: 8,
+                            children: [
+                              Text('Items (${c.lines.length})'),
+                              Text(money(c.totalCentavos)),
+                            ],
+                          ),
                         ),
                         const Divider(height: 20),
                         Row(
@@ -1467,7 +1490,7 @@ class _State extends State<CashSaleScreen> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                if (MediaQuery.sizeOf(context).width < 360)
+                if (MediaQuery.sizeOf(context).width < 360 * _textScale)
                   DropdownButtonFormField<PaymentMethod>(
                     isExpanded: true,
                     initialValue: _phonePaymentMethod,
@@ -1614,7 +1637,6 @@ class _State extends State<CashSaleScreen> {
                   const Divider(height: 26),
                   _successRow('Payment Method', result.paymentMethod.label),
                   _successRow('Date & Time', '$date $time'),
-                  _successRow('Reference No.', result.reference),
                 ],
               ),
             ),
@@ -1661,7 +1683,7 @@ class _State extends State<CashSaleScreen> {
 
   Widget _catalog() {
     final shown = products
-        .where((p) => p.name.toLowerCase().contains(search.toLowerCase()))
+        .where((p) => p.name.toLowerCase().contains(_search.text.toLowerCase()))
         .where(
           (p) => switch (filter) {
             'SELECTA' => widget.selectaProductIds.contains(p.id),
@@ -1679,108 +1701,111 @@ class _State extends State<CashSaleScreen> {
         );
       });
     }
-    return Column(
-      children: [
-        if (_phoneLayout && widget.embedded)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                'Sales',
-                style: Theme.of(context).textTheme.headlineSmall,
+    final compact = _phoneLayout;
+    return CustomScrollView(
+      slivers: [
+        SliverToBoxAdapter(
+          child: Column(
+            children: [
+              if (compact && widget.embedded)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'Sales',
+                      style: Theme.of(context).textTheme.headlineSmall,
+                    ),
+                  ),
+                ),
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: AppSearchField(
+                        hintText: 'Search products...',
+                        controller: _search,
+                        onChanged: (_) => setState(() {}),
+                      ),
+                    ),
+                    if (widget.embedded) ...[
+                      const SizedBox(width: 8),
+                      const HelpButton(topic: HelpTopicId.cashSale),
+                    ],
+                  ],
+                ),
+              ),
+              SizedBox(
+                height: 48 * _textScale,
+                child: ListView(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  scrollDirection: Axis.horizontal,
+                  children: [
+                    for (final item in <(String, String)>[
+                      ('ALL', 'All'),
+                      if (widget.selectaProductIds.isNotEmpty)
+                        ('SELECTA', 'Selecta'),
+                      ...widget.categoryNames.entries.map(
+                        (entry) => (entry.key.toString(), entry.value),
+                      ),
+                    ])
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: ChoiceChip(
+                          label: Text(item.$2),
+                          selected: filter == item.$1,
+                          onSelected: (_) => setState(() => filter = item.$1),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (shown.isEmpty)
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.shopping_bag_outlined, size: 44),
+                  const SizedBox(height: 12),
+                  Text(
+                    filter == 'FREQUENT'
+                        ? 'Frequently sold products will appear after sales.'
+                        : 'No matching products',
+                  ),
+                  TextButton(
+                    onPressed: () => setState(() => filter = 'ALL'),
+                    child: const Text('Browse All Products'),
+                  ),
+                ],
               ),
             ),
-          ),
-        Padding(
-          padding: const EdgeInsets.all(16),
-          child: Row(
-            children: [
-              Expanded(
-                child: AppSearchField(
-                  hintText: 'Search products...',
-                  onChanged: (v) => setState(() => search = v),
-                ),
+          )
+        else
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              0,
+              16,
+              widget.cashServicesLauncher == null ? 16 : 88,
+            ),
+            sliver: SliverGrid.builder(
+              gridDelegate: ProductGridDelegate(
+                context: context,
+                minTileWidth: compact ? 150 : 184,
+                tileHeight: compact ? 230 : 360,
+                spacing: compact ? 8 : 12,
               ),
-              if (widget.embedded) ...[
-                const SizedBox(width: 8),
-                const HelpButton(topic: HelpTopicId.cashSale),
-              ],
-            ],
+              itemCount: shown.length,
+              itemBuilder: (_, i) =>
+                  compact ? _phoneProduct(shown[i]) : _product(shown[i]),
+            ),
           ),
-        ),
-        SizedBox(
-          height: 48,
-          child: ListView(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            scrollDirection: Axis.horizontal,
-            children: [
-              for (final item in <(String, String)>[
-                ('ALL', 'All'),
-                if (widget.selectaProductIds.isNotEmpty) ('SELECTA', 'Selecta'),
-                ...widget.categoryNames.entries.map(
-                  (entry) => (entry.key.toString(), entry.value),
-                ),
-              ])
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    label: Text(item.$2),
-                    selected: filter == item.$1,
-                    onSelected: (_) => setState(() => filter = item.$1),
-                  ),
-                ),
-            ],
-          ),
-        ),
-        Expanded(
-          child: LayoutBuilder(
-            builder: (_, box) {
-              final screenWidth = MediaQuery.sizeOf(context).width;
-              // The landscape cart uses 360px; the remaining difference is
-              // the sidebar. React to its width without resetting the cart.
-              final sidebarExpanded = screenWidth - box.maxWidth - 360 > 200;
-              final cols = screenWidth >= 900 ? (sidebarExpanded ? 3 : 4) : 2;
-              if (shown.isEmpty) {
-                return Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.shopping_bag_outlined, size: 44),
-                      const SizedBox(height: 12),
-                      Text(
-                        filter == 'FREQUENT'
-                            ? 'Frequently sold products will appear after sales.'
-                            : 'No matching products',
-                      ),
-                      TextButton(
-                        onPressed: () => setState(() => filter = 'ALL'),
-                        child: const Text('Browse All Products'),
-                      ),
-                    ],
-                  ),
-                );
-              }
-              return GridView.builder(
-                padding: EdgeInsets.fromLTRB(
-                  16,
-                  0,
-                  16,
-                  widget.cashServicesLauncher == null ? 16 : 88,
-                ),
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: cols,
-                  mainAxisExtent: _phoneLayout ? 230 : 360,
-                  crossAxisSpacing: _phoneLayout ? 8 : 12,
-                  mainAxisSpacing: _phoneLayout ? 8 : 12,
-                ),
-                itemCount: shown.length,
-                itemBuilder: (_, i) =>
-                    _phoneLayout ? _phoneProduct(shown[i]) : _product(shown[i]),
-              );
-            },
-          ),
-        ),
       ],
     );
   }
@@ -1809,7 +1834,7 @@ class _State extends State<CashSaleScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   SizedBox(
-                    height: 36,
+                    height: 36 * _textScale,
                     child: Text(
                       p.name,
                       maxLines: 2,
@@ -1882,7 +1907,7 @@ class _State extends State<CashSaleScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   SizedBox(
-                    height: 56,
+                    height: 56 * _textScale,
                     child: Text(
                       p.name,
                       maxLines: 2,
@@ -2338,23 +2363,9 @@ class _State extends State<CashSaleScreen> {
               : Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Row(
-                      children: [
-                        const Expanded(
-                          child: Text(
-                            'LAST TRANSACTION',
-                            style: TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                        ),
-                        Flexible(
-                          child: Text(
-                            sale.reference,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.right,
-                            style: const TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                        ),
-                      ],
+                    const Text(
+                      'LAST TRANSACTION',
+                      style: TextStyle(fontWeight: FontWeight.w700),
                     ),
                     Row(
                       children: [
@@ -2427,7 +2438,7 @@ class _State extends State<CashSaleScreen> {
     await showDialog<void>(
       context: context,
       builder: (d) => AlertDialog(
-        title: Text('UTANG Sale • ${entry.reference}'),
+        title: const Text('UTANG Sale'),
         content: SizedBox(
           width: 650,
           child: SingleChildScrollView(
@@ -2447,9 +2458,9 @@ class _State extends State<CashSaleScreen> {
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
                 if (entry.correctedById != null)
-                  Text('Fixed by UTANG Sale #${entry.correctedById}'),
+                  const Text('A corrected sale was recorded.'),
                 if (entry.correctionOfId != null)
-                  Text('Fix for UTANG Sale #${entry.correctionOfId}'),
+                  const Text('This sale replaces a corrected entry.'),
                 const Divider(),
                 ...items.map(
                   (x) => ListTile(

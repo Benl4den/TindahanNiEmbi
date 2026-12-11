@@ -111,6 +111,20 @@ class SettingsService {
     return saved;
   }
 
+  Future<bool> get storePhotoPickPending async {
+    final rows = await db.query(
+      'app_settings',
+      columns: ['value'],
+      where: 'key = ?',
+      whereArgs: ['store_photo_pick_pending'],
+      limit: 1,
+    );
+    return rows.isNotEmpty && rows.single['value'] == '1';
+  }
+
+  Future<void> setStorePhotoPickPending(bool pending) =>
+      _writeSetting(db, 'store_photo_pick_pending', pending ? '1' : '0');
+
   Future<OwnerSetupStage?> get ownerSetupStage async {
     final rows = await db.query(
       'app_settings',

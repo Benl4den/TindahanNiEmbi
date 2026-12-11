@@ -398,7 +398,26 @@ class OperationsRepository {
           },
         )
         .toList();
+    final salesCounts = <int, int>{
+      if (filter != 'NEEDS')
+        for (final row in await productSalesRanking(
+          db,
+          start: DateTime.now()
+              .toUtc()
+              .subtract(const Duration(days: 30))
+              .toIso8601String(),
+        ))
+          row['product_id']! as int: row['sale_count']! as int,
+    };
     result.sort((a, b) {
+      final stockPriority = b.product.stockStatus.index.compareTo(
+        a.product.stockStatus.index,
+      );
+      if (stockPriority != 0) return stockPriority;
+      final demand = (salesCounts[b.product.id] ?? 0).compareTo(
+        salesCounts[a.product.id] ?? 0,
+      );
+      if (demand != 0) return demand;
       final urgency = b.suggested.compareTo(a.suggested);
       return urgency != 0
           ? urgency

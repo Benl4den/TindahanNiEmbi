@@ -30,6 +30,14 @@ class _State extends State<BackupScreen> {
     backupHealth = widget.service.health();
   }
 
+  String _restoreProblem(String cause) => switch (cause) {
+    'Incompatible schema' => 'This backup needs a newer version of the app. Update the app and try again.',
+    'Unsupported backup format' => 'This backup format is not supported. Select a TindaSari backup or update the app.',
+    'Could not prepare current store data for restore' =>
+      'Could not prepare your current store records. Please try again.',
+    _ => 'This backup is incomplete or damaged. Please choose another copy.',
+  };
+
   Future<void> backup() async {
     if (busy) return;
     setState(() => busy = true);
@@ -44,14 +52,14 @@ class _State extends State<BackupScreen> {
       if (mounted) {
         setState(() {
           status = save == null
-              ? 'Backup saved on this tablet. Save another copy somewhere safe.'
-              : 'Backup created and validated: $save';
+              ? 'Backup saved on this device. Save another copy somewhere safe.'
+              : 'Backup saved. Keep a copy somewhere safe.';
           backupHealth = widget.service.health();
         });
       }
     } catch (e) {
       if (mounted) {
-        setState(() => status = 'Backup could not be created or validated.');
+        setState(() => status = 'Could not save the backup. Please try again.');
       }
     } finally {
       if (mounted) setState(() => busy = false);
@@ -108,13 +116,14 @@ class _State extends State<BackupScreen> {
       if (mounted) setState(() => status = 'Backup restored.');
     } on InvalidBackupException catch (error) {
       if (mounted) {
-        setState(
-          () => status = 'Restore could not be completed: ${error.message}.',
-        );
+        setState(() => status = _restoreProblem(error.message));
       }
-    } catch (error) {
+    } catch (_) {
       if (mounted) {
-        setState(() => status = 'Restore could not be completed: $error');
+        setState(
+          () => status =
+              'Could not restore this backup. Please try another copy.',
+        );
       }
     } finally {
       if (selectedCopy != null && await selectedCopy.exists()) {
@@ -152,7 +161,7 @@ class _State extends State<BackupScreen> {
                         () => backupHealth = widget.service.health(),
                       ),
                       child: const Text(
-                        'Could not check backup health. Try again',
+                        'Could not check the backup. Try again',
                       ),
                     );
                   }
@@ -161,7 +170,7 @@ class _State extends State<BackupScreen> {
                     child: Padding(
                       padding: const EdgeInsets.all(20),
                       child: value == null
-                          ? const Text('Checking backup health…')
+                          ? const Text('Checking backup…')
                           : Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
@@ -187,17 +196,17 @@ class _State extends State<BackupScreen> {
                                   'Store Records: ${value.valid ? 'Included and checked' : 'Not checked'}',
                                 ),
                                 Text(
-                                  'Product images: ${value.valid ? '${value.imageCount} included' : 'Not validated'}',
+                                  'Product photos: ${value.valid ? '${value.imageCount} included' : 'Not checked'}',
                                 ),
                                 Text(
                                   'Tindahan photo: ${value.valid
                                       ? value.storePhotoIncluded
                                             ? 'Included'
                                             : 'Not included'
-                                      : 'Not validated'}',
+                                      : 'Not checked'}',
                                 ),
                                 Text(
-                                  'Validation: ${value.valid ? 'Valid' : 'Needs Backup'}',
+                                  'Backup check: ${value.valid ? 'Ready' : 'Save a new backup'}',
                                 ),
                                 const SizedBox(height: 12),
                                 const Text(

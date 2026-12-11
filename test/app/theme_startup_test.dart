@@ -12,6 +12,12 @@ void main() {
     testWidgets('restores ${preference.name} at startup and after hot reload', (
       tester,
     ) async {
+      // A portrait tablet window must allow interaction with the setup route.
+      tester.view.devicePixelRatio = 2;
+      tester.view.physicalSize = const Size(1600, 2560);
+      tester.view.display.size = tester.view.physicalSize;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.view.display.reset);
       final database = AppDatabase(
         factory: databaseFactoryFfi,
         databasePath: inMemoryDatabasePath,
@@ -48,6 +54,12 @@ void main() {
       }
 
       verifyTheme();
+      await tester.pumpAndSettle();
+      expect(find.text('Get Started').hitTestable(), findsOneWidget);
+      tester.view.physicalSize = const Size(800, 1400);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Get Started'));
+      expect(find.text('Get Started').hitTestable(), findsOneWidget);
       // Exercise widget reassembly directly without the test binding's frame wait.
       // ignore: invalid_use_of_protected_member
       tester.element(find.byType(TindahanNiEmbiApp)).reassemble();

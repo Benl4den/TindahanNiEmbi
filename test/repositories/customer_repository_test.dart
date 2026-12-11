@@ -54,9 +54,16 @@ void main() {
         (await repo.details(created.id)).customer.mobileNumber,
         '0912 345 6789',
       );
-      await UtangRepository(db)
-          .addExistingBalance(customerId: created.id, amountCentavos: 82500);
+      final balanceId = await UtangRepository(db).addExistingBalance(
+        customerId: created.id,
+        amountCentavos: 82500,
+        note: 'Opening balance from notebook',
+      );
+      final balanceDetails = await repo.utangDetails(balanceId);
+      expect(balanceDetails['notes'], 'Opening balance from notebook');
+      expect(balanceDetails['is_existing_balance'], 1);
       final before = await repo.details(created.id);
+      expect(before.ledger.single.utangNote, 'Opening balance from notebook');
       final edited = await repo.update(
         created.id,
         const CustomerDraft(
@@ -138,6 +145,7 @@ void main() {
       expect(d.customer.balanceCentavos, 1500);
       expect(d.ledger.length, 2);
       expect(d.utangHistory.length, 1);
+      expect(d.utangHistory.single.firstProductName, "Kape");
       expect(d.paymentHistory.length, 1);
       await repo.archive(c.id);
       expect((await repo.details(c.id)).ledger.length, 2);

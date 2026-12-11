@@ -39,54 +39,63 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('login fits portrait phones and keeps the full PIN pad usable', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.devicePixelRatio = 1;
-    tester.view.padding = const FakeViewPadding(top: 48, bottom: 24);
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.view.resetPadding);
+  testWidgets(
+    'login keeps the full PIN pad usable after rotating or resizing',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      tester.view.padding = const FakeViewPadding(top: 48, bottom: 24);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPadding);
 
-    final app = AppDatabase(
-      factory: databaseFactoryFfi,
-      databasePath: inMemoryDatabasePath,
-    );
-    addTearDown(app.close);
-    final database = await tester.runAsync(() => app.database);
-    final auth = _LayoutAuth(database!);
+      final app = AppDatabase(
+        factory: databaseFactoryFfi,
+        databasePath: inMemoryDatabasePath,
+      );
+      addTearDown(app.close);
+      final database = await tester.runAsync(() => app.database);
+      final auth = _LayoutAuth(database!);
 
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.light,
-        home: AuthGate(auth: auth, builder: (_, _) => const SizedBox()),
-      ),
-    );
-    await _flushSqlite(tester);
-    await tester.pumpAndSettle();
-
-    for (final size in const [Size(390, 844), Size(320, 640)]) {
-      tester.view.physicalSize = size;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: AuthGate(auth: auth, builder: (_, _) => const SizedBox()),
+        ),
+      );
+      await _flushSqlite(tester);
       await tester.pumpAndSettle();
-      expect(find.text('Welcome back!'), findsOneWidget);
-      expect(find.text('Ready  •  Data saved on this device'), findsOneWidget);
-      await tester.ensureVisible(find.text('Unlock'));
-      await tester.pumpAndSettle();
+
+      for (final size in const [
+        Size(390, 844),
+        Size(844, 390),
+        Size(600, 340),
+        Size(320, 640),
+      ]) {
+        tester.view.physicalSize = size;
+        await tester.pumpAndSettle();
+        expect(find.text('Welcome back!'), findsOneWidget);
+        expect(
+          find.text('Ready  •  Data saved on this device'),
+          findsOneWidget,
+        );
+        await tester.ensureVisible(find.text('Unlock'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      }
+
+      await tester.ensureVisible(find.text('1'));
+      await tester.tap(find.text('1'));
+      await tester.pump();
+      expect(
+        tester
+            .widgetList<Semantics>(find.byType(Semantics))
+            .any((widget) => widget.properties.label == '1 PIN digits entered'),
+        isTrue,
+      );
       expect(tester.takeException(), isNull);
-    }
-
-    await tester.ensureVisible(find.text('1'));
-    await tester.tap(find.text('1'));
-    await tester.pump();
-    expect(
-      tester
-          .widgetList<Semantics>(find.byType(Semantics))
-          .any((widget) => widget.properties.label == '1 PIN digits entered'),
-      isTrue,
-    );
-    expect(tester.takeException(), isNull);
-  });
+    },
+  );
 
   testWidgets('staff controls and staff form fit compact Android phones', (
     tester,
@@ -127,6 +136,72 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('owner changes PIN in Security & Staff on phone and tablet', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final app = AppDatabase(
+      factory: databaseFactoryFfi,
+      databasePath: inMemoryDatabasePath,
+    );
+    addTearDown(app.close);
+    final db = (await tester.runAsync(() => app.database))!;
+    final auth = AuthService(db);
+    await tester.runAsync(() => auth.setPin(UserRole.owner, '1234'));
+    tester.view.physicalSize = const Size(320, 700);
+    await tester.pumpWidget(MaterialApp(home: SecurityScreen(auth: auth)));
+    await _flushSqlite(tester);
+    await tester.pumpAndSettle();
+    Finder field(String label) => find.widgetWithText(TextFormField, label);
+    Future<void> submit() async {
+      await tester.tap(find.text('Save PIN'));
+      await tester.pump();
+      for (
+        var i = 0;
+        i < 50 && find.text('Saving…').evaluate().isNotEmpty;
+        i++
+      ) {
+        await _flushSqlite(tester);
+      }
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> fill(String oldPin, String newPin, String confirm) async {
+      await tester.enterText(field('Current Owner PIN'), oldPin);
+      await tester.enterText(field('New 4-digit PIN'), newPin);
+      await tester.enterText(field('Confirm new PIN'), confirm);
+    }
+
+    var previous = '1234';
+    for (final (width, next) in [(320.0, '0056'), (1200.0, '7890')]) {
+      tester.view.physicalSize = Size(width, 700);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Change Owner PIN'));
+      await tester.pumpAndSettle();
+      tester.view.viewInsets = const FakeViewPadding(bottom: 240);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      tester.view.resetViewInsets();
+      await tester.pumpAndSettle();
+      await fill(previous, next, '9999');
+      await submit();
+      expect(find.text('PINs do not match.'), findsOneWidget);
+      await fill('9999', next, next);
+      await submit();
+      expect(find.text('The current Owner PIN is incorrect.'), findsOneWidget);
+      await fill(previous, next, next);
+      await submit();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('Owner PIN changed.'), findsOneWidget);
+      expect(await tester.runAsync(() => auth.verify(previous)), isNull);
+      expect(await tester.runAsync(() => auth.verify(next)), UserRole.owner);
+      previous = next;
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+    }
   });
 
   testWidgets('first PIN setup locks back to login without app restart', (

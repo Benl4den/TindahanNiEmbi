@@ -101,11 +101,13 @@ class SqliteCustomerRepository implements CustomerRepository {
     }
     final ledger = await _database.rawQuery(
       '''SELECT l.*, CASE WHEN l.utang_transaction_id IS NULL THEN NULL ELSE (SELECT COUNT(*) FROM utang_transaction_items i WHERE i.utang_transaction_id=l.utang_transaction_id) END item_count,
+      (SELECT i.product_name_snapshot FROM utang_transaction_items i WHERE i.utang_transaction_id=l.utang_transaction_id ORDER BY i.id LIMIT 1) first_product_name,
       COALESCE(p.payment_method_display,p.payment_method) payment_method,
       COALESCE(p.payment_reference,p.gcash_reference) payment_reference,
       p.status payment_status,
-      COALESCE((SELECT is_existing_balance FROM utang_transactions u WHERE u.id=l.utang_transaction_id),0) is_existing_balance
+      COALESCE(u.is_existing_balance,0) is_existing_balance, u.notes utang_note
       FROM customer_ledger_entries l LEFT JOIN utang_payments p ON p.id=l.payment_id
+      LEFT JOIN utang_transactions u ON u.id=l.utang_transaction_id
       WHERE l.customer_id=? ORDER BY l.occurred_at DESC, l.id DESC''',
       [id],
     );

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../core/formatters/number_format.dart';
 import '../../../models/category.dart';
@@ -38,7 +39,7 @@ class _AddConsignorDialogState extends State<AddConsignorDialog> {
 
   Future<void> save() async {
     if (name.text.trim().isEmpty) {
-      setState(() => error = 'Company or consignor name is required.');
+      setState(() => error = 'Supplier name is required.');
       return;
     }
     setState(() {
@@ -60,7 +61,7 @@ class _AddConsignorDialogState extends State<AddConsignorDialog> {
           saving = false;
           error = e is InvalidConsignmentOperation
               ? e.message
-              : 'Could not save the consignor. Please try again.';
+              : 'Could not save the supplier. Please try again.';
         });
       }
     }
@@ -82,7 +83,7 @@ class _AddConsignorDialogState extends State<AddConsignorDialog> {
     contentPadding: MediaQuery.sizeOf(context).width < 600
         ? const EdgeInsets.fromLTRB(16, 12, 16, 16)
         : null,
-    title: const Text('Add Consignor'),
+    title: const Text('Add Supplier'),
     content: SizedBox(
       width: 480,
       child: Column(
@@ -208,7 +209,7 @@ class _EditConsignorDialogState extends State<EditConsignorDialog> {
           saving = false;
           error = e is InvalidConsignmentOperation
               ? e.message
-              : 'Could not save the consignor. Please try again.';
+              : 'Could not save the supplier. Please try again.';
         });
       }
     }
@@ -227,7 +228,7 @@ class _EditConsignorDialogState extends State<EditConsignorDialog> {
       contentPadding: MediaQuery.sizeOf(context).width < 600
           ? const EdgeInsets.fromLTRB(16, 12, 16, 16)
           : null,
-      title: const Text('Edit Consignor'),
+      title: const Text('Edit Supplier'),
       content: SizedBox(
         width: 440,
         child: Column(
@@ -242,7 +243,7 @@ class _EditConsignorDialogState extends State<EditConsignorDialog> {
                 labelText: 'Company / Name',
                 border: const OutlineInputBorder(),
                 errorText: submitted && name.text.trim().isEmpty
-                    ? 'Company or consignor name is required.'
+                    ? 'Supplier name is required.'
                     : null,
               ),
             ),
@@ -351,7 +352,7 @@ class _RemittanceDialogState extends State<RemittanceDialog> {
     final cents = parseMoneyCentavos(amount.text);
     final balance = widget.balances[party] ?? 0;
     if (cents == null || cents <= 0) {
-      setState(() => error = 'Enter a remittance amount greater than zero.');
+      setState(() => error = 'Enter a supplier payment greater than zero.');
       return;
     }
     if (cents > balance) {
@@ -377,7 +378,7 @@ class _RemittanceDialogState extends State<RemittanceDialog> {
           saving = false;
           error = e is InvalidConsignmentOperation
               ? e.message
-              : 'Could not record the remittance. Please try again.';
+              : 'Could not record the supplier payment. Please try again.';
         });
       }
     }
@@ -394,7 +395,7 @@ class _RemittanceDialogState extends State<RemittanceDialog> {
   Widget _buildContent(BuildContext context) {
     final balance = widget.balances[party] ?? 0;
     return AlertDialog(
-      title: const Text('Record Remittance'),
+      title: const Text('Record Supplier Payment'),
       content: SizedBox(
         width: 500,
         child: ConstrainedBox(
@@ -829,6 +830,7 @@ class _NewCompanyProductFlowState extends State<NewCompanyProductFlow> {
                 const SizedBox(height: 14),
                 TextField(
                   controller: count,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                   keyboardType: TextInputType.number,
                   onChanged: (_) => setState(() {}),
                   decoration: InputDecoration(
@@ -880,6 +882,7 @@ class _NewCompanyProductFlowState extends State<NewCompanyProductFlow> {
                 const SizedBox(height: 14),
                 TextField(
                   controller: minimum,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                   keyboardType: TextInputType.number,
                   onChanged: (_) => setState(() {}),
                   decoration: InputDecoration(

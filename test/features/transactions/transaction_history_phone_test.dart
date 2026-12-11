@@ -4,7 +4,6 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:tindahan_ni_embi/database/app_database.dart';
 import 'package:tindahan_ni_embi/features/transactions/transaction_history_screen.dart';
 import 'package:tindahan_ni_embi/repositories/transaction_history_repository.dart';
-import 'package:tindahan_ni_embi/services/feature_access_service.dart';
 
 void main() {
   sqfliteFfiInit();
@@ -24,15 +23,9 @@ void main() {
     final db = await tester.runAsync(() => app.database);
     if (db == null) throw StateError('Test database did not open.');
     final repository = _HistoryRepository(db);
-    final controller = AppPlanController(OpenAccessPlanSource());
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: TransactionHistoryScreen(
-          repository: repository,
-          access: FeatureAccessService(db, planController: controller),
-        ),
-      ),
+      MaterialApp(home: TransactionHistoryScreen(repository: repository)),
     );
     await tester.runAsync(
       () async => Future<void>.delayed(const Duration(milliseconds: 100)),

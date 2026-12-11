@@ -4,8 +4,6 @@ import '../../../core/formatters/number_format.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../models/payment_method.dart';
 import '../../../repositories/payment_accounting_repository.dart';
-import '../../../services/feature_access_service.dart';
-import '../../../widgets/feature_access_builder.dart';
 import '../../../widgets/wallet_nav_logo.dart';
 
 typedef CashServiceAction = Future<bool?> Function(
@@ -17,14 +15,12 @@ typedef CashServiceAction = Future<bool?> Function(
 class CashServicesShortcut extends StatefulWidget {
   const CashServicesShortcut({
     super.key,
-    required this.access,
     required this.gcash,
     required this.maya,
     required this.onService,
     required this.onHistory,
   });
 
-  final FeatureAccessService access;
   final PaymentAccountingRepository gcash;
   final PaymentAccountingRepository maya;
   final CashServiceAction onService;
@@ -37,7 +33,7 @@ class CashServicesShortcut extends StatefulWidget {
 class _CashServicesShortcutState extends State<CashServicesShortcut> {
   bool _opening = false;
 
-  Future<void> _open(bool allowed) async {
+  Future<void> _open() async {
     if (_opening) return;
     setState(() => _opening = true);
     try {
@@ -47,27 +43,16 @@ class _CashServicesShortcutState extends State<CashServicesShortcut> {
         useSafeArea: true,
         showDragHandle: true,
         constraints: const BoxConstraints(maxWidth: 840),
-        builder: (_) => _CashServicesSheet(
-          allowed: allowed,
-          gcash: widget.gcash,
-          maya: widget.maya,
-        ),
+        builder: (_) =>
+            _CashServicesSheet(gcash: widget.gcash, maya: widget.maya),
       );
       if (!mounted || choice == null) return;
       if (choice.serviceType != null) {
-        final feature = choice.provider == PaymentMethod.maya
-            ? ProFeature.mayaServices
-            : ProFeature.gcashServices;
-        if (await widget.access.allows(feature) && mounted) {
+        if (mounted) {
           await widget.onService(choice.provider!, choice.serviceType!);
         }
       } else if (choice.provider != null) {
-        if (await widget.access.allows(
-              choice.provider == PaymentMethod.maya
-                  ? ProFeature.mayaServices
-                  : ProFeature.gcashServices,
-            ) &&
-            mounted) {
+        if (mounted) {
           await widget.onHistory(choice.provider!);
         }
       }
@@ -77,79 +62,48 @@ class _CashServicesShortcutState extends State<CashServicesShortcut> {
   }
 
   @override
-  Widget build(BuildContext context) => FeatureAccessBuilder(
-    access: widget.access,
-    feature: ProFeature.gcashServices,
-    builder: (context, allowed) {
-      final colors = Theme.of(context).colorScheme;
-      return Semantics(
-        button: true,
-        label: allowed ? 'Cash Services' : 'Cash Services, Pro feature locked',
-        child: Material(
-          elevation: 3,
-          color: allowed ? colors.primary : colors.surfaceContainerHighest,
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Semantics(
+      button: true,
+      label: 'Cash Services',
+      child: Material(
+        elevation: 3,
+        color: colors.primary,
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          key: const ValueKey('cash-services-launcher'),
           borderRadius: BorderRadius.circular(16),
-          child: InkWell(
-            key: const ValueKey('cash-services-launcher'),
-            borderRadius: BorderRadius.circular(16),
-            onTap: _opening ? null : () => _open(allowed),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 50),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 15),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.account_balance_wallet_outlined,
-                      size: 21,
-                      color: allowed ? colors.onPrimary : colors.onSurface,
+          onTap: _opening ? null : _open,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 50),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 15),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.account_balance_wallet_outlined,
+                    size: 21,
+                    color: colors.onPrimary,
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Cash Services',
+                    style: TextStyle(
+                      color: colors.onPrimary,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
                     ),
-                    const SizedBox(width: 8),
-                    Text(
-                      'Cash Services',
-                      style: TextStyle(
-                        color: allowed ? colors.onPrimary : colors.onSurface,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    if (!allowed) ...[
-                      const SizedBox(width: 6),
-                      Icon(
-                        Icons.lock_outline,
-                        size: 16,
-                        color: colors.onSurface,
-                      ),
-                      const SizedBox(width: 4),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 5,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFFD879),
-                          borderRadius: BorderRadius.circular(5),
-                        ),
-                        child: const Text(
-                          'PRO',
-                          style: TextStyle(
-                            color: Color(0xFF312100),
-                            fontSize: 9,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),
         ),
-      );
-    },
-  );
+      ),
+    );
+  }
 }
 
 class _CashServicesChoice {
@@ -159,13 +113,8 @@ class _CashServicesChoice {
 }
 
 class _CashServicesSheet extends StatefulWidget {
-  const _CashServicesSheet({
-    required this.allowed,
-    required this.gcash,
-    required this.maya,
-  });
+  const _CashServicesSheet({required this.gcash, required this.maya});
 
-  final bool allowed;
   final PaymentAccountingRepository gcash;
   final PaymentAccountingRepository maya;
 
@@ -181,10 +130,8 @@ class _CashServicesSheetState extends State<_CashServicesSheet> {
   @override
   void initState() {
     super.initState();
-    if (widget.allowed) {
-      _gcashBalance = widget.gcash.summary();
-      _mayaBalance = widget.maya.summary();
-    }
+    _gcashBalance = widget.gcash.summary();
+    _mayaBalance = widget.maya.summary();
   }
 
   void _choose(PaymentMethod? provider, String? type) {
@@ -234,42 +181,35 @@ class _CashServicesSheetState extends State<_CashServicesSheet> {
                 ],
               ),
               const SizedBox(height: 12),
-              if (!widget.allowed)
-                _lockedView()
+              if (wide)
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: _providerCard(PaymentMethod.gcash, _gcashBalance),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: _providerCard(PaymentMethod.maya, _mayaBalance),
+                    ),
+                  ],
+                )
               else ...[
-                if (wide)
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: _providerCard(
-                          PaymentMethod.gcash,
-                          _gcashBalance,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: _providerCard(PaymentMethod.maya, _mayaBalance),
-                      ),
-                    ],
-                  )
-                else ...[
-                  _providerCard(PaymentMethod.gcash, _gcashBalance),
-                  const SizedBox(height: 12),
-                  _providerCard(PaymentMethod.maya, _mayaBalance),
-                ],
+                _providerCard(PaymentMethod.gcash, _gcashBalance),
                 const SizedBox(height: 12),
-                OutlinedButton.icon(
-                  key: const ValueKey('cash-services-history'),
-                  onPressed: () => _historyPicker(),
-                  icon: const Icon(Icons.history),
-                  label: const Text('View Service History'),
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size.fromHeight(48),
-                    foregroundColor: colors.primary,
-                  ),
-                ),
+                _providerCard(PaymentMethod.maya, _mayaBalance),
               ],
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                key: const ValueKey('cash-services-history'),
+                onPressed: () => _historyPicker(),
+                icon: const Icon(Icons.history),
+                label: const Text('View Service History'),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(48),
+                  foregroundColor: colors.primary,
+                ),
+              ),
             ],
           ),
         ),
@@ -398,73 +338,5 @@ class _CashServicesSheetState extends State<_CashServicesSheet> {
       ),
     );
     if (provider != null && mounted) _choose(provider, null);
-  }
-
-  Widget _lockedView() {
-    final colors = Theme.of(context).colorScheme;
-    return Column(
-      children: [
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: colors.primaryContainer,
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(Icons.lock_outline, color: colors.primary),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      'Cash Services',
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                  ),
-                  const Chip(label: Text('PRO')),
-                ],
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Use GCash and Maya for Cash-In and Cash-Out transactions.',
-              ),
-              const SizedBox(height: 12),
-              FilledButton(
-                onPressed: () => showDialog<void>(
-                  context: context,
-                  builder: (dialog) => AlertDialog(
-                    title: const Text('Preview Pro'),
-                    content: const Text(
-                      'Pro subscriptions are not available yet. Your existing records stay safely on this device.',
-                    ),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(dialog),
-                        child: const Text('Got it'),
-                      ),
-                    ],
-                  ),
-                ),
-                child: const Text('Preview Pro'),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 10),
-        for (final name in const ['GCash', 'Maya'])
-          Card(
-            child: ListTile(
-              enabled: false,
-              leading: WalletNavLogo(maya: name == 'Maya'),
-              title: Text(name),
-              subtitle: const Text('Cash-In / Cash-Out'),
-              trailing: const Icon(Icons.lock_outline),
-            ),
-          ),
-      ],
-    );
   }
 }

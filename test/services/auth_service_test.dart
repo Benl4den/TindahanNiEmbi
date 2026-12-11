@@ -128,6 +128,68 @@ void main() {
     expect(await AuthService(db).verify('1234'), UserRole.owner);
   });
 
+  test('only the current owner PIN can change it and competing changes cannot both succeed', () async {
+    final auth = AuthService(db);
+    await auth.setPin(UserRole.owner, '1234');
+    await auth.setPin(UserRole.staff, '2468');
+    final staffId = await auth.addStaff('Maria', '1357');
+    final before = (await db.query(
+      'security_profiles',
+      where: "role='OWNER'",
+    )).single;
+    for (final wrong in ['2468', '1357']) {
+      expect(
+        await auth.changeOwnerPin(currentPin: wrong, newPin: '9876'),
+        isFalse,
+      );
+    }
+    final results = await Future.wait([
+      auth.changeOwnerPin(currentPin: '1234', newPin: '0099'),
+      AuthService(db).changeOwnerPin(currentPin: '1234', newPin: '7766'),
+    ]);
+    expect(results.where((changed) => changed), hasLength(1));
+    final updated = (await db.query(
+      'security_profiles',
+      where: "role='OWNER'",
+    )).single;
+    expect(updated['id'], before['id']);
+    expect(updated['created_at'], before['created_at']);
+    expect(updated['salt'], isNot(before['salt']));
+    final changes = await db.query(
+      'activity_logs',
+      where: "event_type='SECURITY_PIN_CHANGED' AND actor_role='OWNER'",
+    );
+    expect(changes, hasLength(2)); // Initial setup and one successful change.
+    expect(await auth.verify('1234'), isNull);
+    expect(
+      await AuthService(db).verify(results.first ? '0099' : '7766'),
+      UserRole.owner,
+    );
+    expect(await auth.verify('1357', staffId: staffId), UserRole.staff);
+  });
+
+  test('owner PIN changes honor the same retry limit as sign-in', () async {
+    final auth = AuthService(db);
+    await auth.setPin(UserRole.owner, '1234');
+    await expectLater(
+      auth.changeOwnerPin(currentPin: '1234', newPin: 'abc'),
+      throwsArgumentError,
+    );
+    for (var i = 0; i < 4; i++) {
+      expect(
+        await auth.changeOwnerPin(currentPin: '9999', newPin: '0123'),
+        isFalse,
+      );
+    }
+    expect(await auth.remainingAttempts, 1);
+    expect(await auth.verify('9999'), isNull);
+    await expectLater(
+      AuthService(db).changeOwnerPin(currentPin: '1234', newPin: '0123'),
+      throwsStateError,
+    );
+    expect(await auth.remainingAttempts, 0);
+  });
+
   test('central permissions block staff sensitive actions', () {
     const p = PermissionService();
     expect(p.allows(UserRole.staff, AppPermission.cashSale), isTrue);

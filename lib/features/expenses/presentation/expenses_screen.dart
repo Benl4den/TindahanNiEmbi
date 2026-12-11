@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../widgets/app_back_navigation.dart';
 
 import '../../../core/formatters/display_labels.dart';
+import '../../../core/formatters/record_reference.dart';
 
 import '../../../widgets/overview_banner.dart';
 
@@ -359,7 +361,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                   title: expense.categoryName,
                   value: money(expense.amountCentavos),
                   caption:
-                      '${expense.reference} • ${_displayStatus(expense.status)}',
+                      '${displayRecordReference(expense.reference)} • ${_displayStatus(expense.status)}',
                   icon: Icons.receipt_long_outlined,
                 ),
                 const SizedBox(height: 20),
@@ -379,9 +381,15 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                   _detail('Reference No.', expense.referenceNo!),
                 _detail('Created', _when(expense.createdAt.toLocal())),
                 if (expense.correctedByReference != null)
-                  _detail('Updated Record', expense.correctedByReference!),
+                  _detail(
+                    'Updated record',
+                    displayRecordReference(expense.correctedByReference!),
+                  ),
                 if (expense.correctionOfReference != null)
-                  _detail('Original Record', expense.correctionOfReference!),
+                  _detail(
+                    'Original record',
+                    displayRecordReference(expense.correctionOfReference!),
+                  ),
                 if (expense.reason != null) _detail('Reason', expense.reason!),
                 if (expense.changedByName != null)
                   _detail(
@@ -479,6 +487,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                     }
                   },
                   obscureText: true,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                   keyboardType: TextInputType.number,
                   decoration: InputDecoration(
                     labelText: 'Owner PIN',
@@ -815,6 +824,7 @@ class _ExpenseFormState extends State<_ExpenseForm> {
                   }
                 },
                 obscureText: true,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                 keyboardType: TextInputType.number,
                 decoration: InputDecoration(
                   labelText: 'Owner PIN',

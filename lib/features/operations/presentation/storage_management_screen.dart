@@ -38,7 +38,7 @@ class _State extends State<StorageManagementScreen> {
       final count = await widget.storage.cleanOrphanedImages();
       if (mounted) {
         setState(() {
-          message = '$count unreferenced image(s) removed.';
+          message = '$count unused product photo(s) removed.';
           reload();
         });
       }
@@ -143,7 +143,7 @@ class _State extends State<StorageManagementScreen> {
                   x.status,
                   style: Theme.of(context).textTheme.headlineSmall,
                 ),
-                subtitle: Text('Tablet Free Space: ${size(x.freeBytes)}'),
+                subtitle: Text('Device free space: ${size(x.freeBytes)}'),
               ),
             ),
             _row('Store Records', size(x.databaseBytes)),
@@ -152,7 +152,7 @@ class _State extends State<StorageManagementScreen> {
               'Local Backups',
               '${size(x.backupBytes)} • ${x.backupCount} file(s)',
             ),
-            _row('Unused Product Images', '${x.orphanImageCount}'),
+            _row('Unused Product Photos', '${x.orphanImageCount}'),
             const SizedBox(height: 18),
             Wrap(
               spacing: 12,
@@ -166,7 +166,7 @@ class _State extends State<StorageManagementScreen> {
                 OutlinedButton.icon(
                   onPressed: x.orphanImageCount == 0 ? null : clean,
                   icon: const Icon(Icons.cleaning_services),
-                  label: const Text('Clean Unreferenced Images'),
+                  label: const Text('Remove Unused Photos'),
                 ),
               ],
             ),
@@ -177,7 +177,7 @@ class _State extends State<StorageManagementScreen> {
               ),
             const SizedBox(height: 20),
             const Text(
-              'Sales, UTANG accounts, payments, inventory movements, and other business history are never removed here.',
+              'Removing unused photos will not remove sales, customer balances, payments, stock history, or other business records.',
             ),
           ],
         );

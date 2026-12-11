@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../widgets/app_back_navigation.dart';
 
 import '../../help/help_button.dart';
 import '../../help/help_content.dart';
 
+import '../../../core/formatters/record_date.dart';
 import '../../../core/formatters/number_format.dart';
 
 import '../../../models/consignment.dart';
@@ -15,10 +17,7 @@ import '../../../repositories/category_repository.dart';
 import '../../../services/product_photo_service.dart';
 import '../../../widgets/product_image.dart';
 import '../../../widgets/summary_card.dart';
-import '../../../widgets/feature_access_builder.dart';
-import '../../../widgets/pro_feature_preview.dart';
-import '../../../widgets/pro_overview_panel.dart';
-import '../../../services/feature_access_service.dart';
+import '../../../widgets/module_overview_panel.dart';
 import 'consignment_dialogs.dart';
 
 class ConsignmentScreen extends StatefulWidget {
@@ -28,7 +27,6 @@ class ConsignmentScreen extends StatefulWidget {
     required this.products,
     required this.categories,
     required this.photoService,
-    this.access,
     this.initialConsignorId,
     this.initialReceiveProductId,
   });
@@ -36,7 +34,6 @@ class ConsignmentScreen extends StatefulWidget {
   final ProductRepository products;
   final CategoryRepository categories;
   final ProductPhotoService photoService;
-  final FeatureAccessService? access;
   final int? initialConsignorId;
   final int? initialReceiveProductId;
   @override
@@ -84,11 +81,6 @@ class _ConsignmentScreenState extends State<ConsignmentScreen> {
     if (_pendingReceiveProductId == null || selectedConsignorId == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted || _pendingReceiveProductId == null) return;
-      if (!await (widget.access ?? FeatureAccessService(widget.repository.db))
-          .allows(ProFeature.consignment)) {
-        return;
-      }
-      if (!mounted) return;
       final productId = _pendingReceiveProductId;
       _pendingReceiveProductId = null;
       await _receive(initialProductId: productId);
@@ -161,7 +153,7 @@ class _ConsignmentScreenState extends State<ConsignmentScreen> {
     }
     if (!mounted) return;
     if (parties.isEmpty) {
-      _message('Add a consignor before receiving consignment.');
+      _message('Add a supplier before receiving consignment stock.');
       return;
     }
     if (!addProduct && products.isEmpty) {
@@ -488,7 +480,7 @@ class _ConsignmentScreenState extends State<ConsignmentScreen> {
         .toList();
     if (!mounted) return;
     if (parties.isEmpty) {
-      _message('Add a consignor before recording a remittance.');
+      _message('Add a supplier before recording a payment.');
       return;
     }
     final balances = await widget.repository.payableByConsignor();
@@ -526,9 +518,7 @@ class _ConsignmentScreenState extends State<ConsignmentScreen> {
                   product['name']! as String,
                   style: Theme.of(context).textTheme.headlineSmall,
                 ),
-                subtitle: Text(
-                  '${product['consignor_name']} • Read-only history',
-                ),
+                subtitle: Text('${product['consignor_name']} • Past activity'),
                 trailing: IconButton(
                   onPressed: () => Navigator.pop(context),
                   icon: const Icon(Icons.close),
@@ -548,7 +538,7 @@ class _ConsignmentScreenState extends State<ConsignmentScreen> {
                         '${x['event_type']} • ${_quantity((x['quantity']! as int).abs(), product['base_unit_label'] as String?)}',
                       ),
                       subtitle: Text(
-                        '${DateTime.parse(x['occurred_at']! as String).toLocal()}\nCost ${money(x['unit_cost_centavos']! as int)} • Selling ${money(x['selling_price_centavos']! as int)}',
+                        '${displayRecordDate(context, x['occurred_at'])}\nCost ${money(x['unit_cost_centavos']! as int)} • Selling ${money(x['selling_price_centavos']! as int)}',
                       ),
                       trailing: payable == 0
                           ? null
@@ -597,9 +587,9 @@ class _ConsignmentScreenState extends State<ConsignmentScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: const Text('Archive Consignor?'),
+        title: const Text('Archive Supplier?'),
         content: Text(
-          '$name will no longer appear in normal Consignment selections. All receipts, products, remittances, payable entries, and historical records will remain unchanged.',
+          '$name will no longer appear in normal Consignment selections. Deliveries, products, supplier payments, amounts owed, and past records will remain unchanged.',
         ),
         actions: [
           TextButton(
@@ -609,7 +599,7 @@ class _ConsignmentScreenState extends State<ConsignmentScreen> {
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
             onPressed: () => Navigator.pop(dialog, true),
-            child: const Text('Archive Consignor'),
+            child: const Text('Archive Supplier'),
           ),
         ],
       ),
@@ -624,18 +614,14 @@ class _ConsignmentScreenState extends State<ConsignmentScreen> {
       });
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text(
-            'Consignor archived. Historical records were preserved.',
-          ),
+          content: Text('Supplier archived. Past records were kept.'),
         ),
       );
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text(
-              'The consignor could not be archived. Please try again.',
-            ),
+            content: Text('Could not archive the supplier. Please try again.'),
           ),
         );
       }
@@ -678,7 +664,7 @@ class _ConsignmentScreenState extends State<ConsignmentScreen> {
                 DropdownButtonFormField<int>(
                   isExpanded: true,
                   initialValue: batchId,
-                  decoration: const InputDecoration(labelText: 'Receipt batch'),
+                  decoration: const InputDecoration(labelText: 'Delivery'),
                   items: batches
                       .map(
                         (b) => DropdownMenuItem(
@@ -694,6 +680,7 @@ class _ConsignmentScreenState extends State<ConsignmentScreen> {
                 const SizedBox(height: 12),
                 TextField(
                   controller: quantity,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                   keyboardType: TextInputType.number,
                   decoration: const InputDecoration(
                     labelText: 'Units to return',
@@ -736,36 +723,7 @@ class _ConsignmentScreenState extends State<ConsignmentScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => FeatureAccessBuilder(
-    access: widget.access ?? FeatureAccessService(widget.repository.db),
-    feature: ProFeature.consignment,
-    builder: (context, allowed) => allowed
-        ? _buildPro(context)
-        : Scaffold(
-            appBar: AppBar(
-              title: _headerTitle,
-              actions: const [HelpButton(topic: HelpTopicId.consignment)],
-            ),
-            body: const ProFeaturePreview(
-              title: 'Manage consigned stock with confidence',
-              description: 'Track supplier-owned products, what has sold, and how much you still owe each supplier.',
-              icon: Icons.inventory_2_outlined,
-              metrics: [
-                'Consigned Stock Value',
-                'Amount Owed to Suppliers',
-                'Total Products',
-              ],
-              benefits: [
-                'Manage consignor profiles',
-                'Receive consigned products',
-                'Track products sold',
-                'Track amount owed to suppliers',
-                'Record remittances and returns',
-                'View complete consignment history',
-              ],
-            ),
-          ),
-  );
+  Widget build(BuildContext context) => _buildConsignment(context);
 
   static const _headerTitle = Column(
     crossAxisAlignment: CrossAxisAlignment.start,
@@ -778,7 +736,7 @@ class _ConsignmentScreenState extends State<ConsignmentScreen> {
     ],
   );
 
-  Widget _buildPro(BuildContext context) => SectionBackHandler(
+  Widget _buildConsignment(BuildContext context) => SectionBackHandler(
     onBack: () async {
       if (selectedConsignorId == null) return false;
       setState(() {
@@ -845,24 +803,24 @@ class _ConsignmentScreenState extends State<ConsignmentScreen> {
             key: const Key('consignor-company-list'),
             padding: const EdgeInsets.all(20),
             children: [
-              ProOverviewPanel(
+              ModuleOverviewPanel(
                 title: 'Consignment Overview',
                 subtitle:
                     'Your consigned stock, supplier balances, and earnings.',
                 metrics: [
-                  ProOverviewMetric(
+                  ModuleOverviewMetric(
                     'Consigned Stock Value',
                     money(overview.inventoryValueCentavos),
                     Icons.inventory_2_outlined,
                     Theme.of(context).colorScheme.primary,
                   ),
-                  ProOverviewMetric(
+                  ModuleOverviewMetric(
                     'Amount Owed to Suppliers',
                     money(overview.payableCentavos),
                     Icons.request_quote_outlined,
                     Theme.of(context).colorScheme.error,
                   ),
-                  ProOverviewMetric(
+                  ModuleOverviewMetric(
                     'Earnings',
                     money(overview.marginCentavos),
                     Icons.trending_up,
@@ -884,7 +842,7 @@ class _ConsignmentScreenState extends State<ConsignmentScreen> {
                       child: TextField(
                         decoration: const InputDecoration(
                           prefixIcon: Icon(Icons.search),
-                          hintText: 'Search consignors...',
+                          hintText: 'Search suppliers...',
                           border: OutlineInputBorder(),
                           isDense: true,
                         ),
@@ -1004,7 +962,7 @@ class _ConsignmentScreenState extends State<ConsignmentScreen> {
                   padding: EdgeInsets.all(40),
                   child: Center(
                     child: Text(
-                      'No consignors match this view. Add a supplier or change your search.',
+                      'No suppliers match. Add a supplier or change your search.',
                     ),
                   ),
                 ),

@@ -2,18 +2,14 @@ import 'package:flutter/material.dart';
 
 import '../../../core/formatters/display_labels.dart';
 
+import '../../../core/formatters/record_date.dart';
 import '../../../core/formatters/number_format.dart';
 import '../../../repositories/reports_repository.dart';
 import '../../../widgets/app_state_view.dart';
 
 class ReportsScreen extends StatelessWidget {
-  const ReportsScreen({
-    super.key,
-    required this.repository,
-    this.walletServicesAllowed = true,
-  });
+  const ReportsScreen({super.key, required this.repository});
   final ReportsRepository repository;
-  final bool walletServicesAllowed;
   @override
   Widget build(BuildContext context) => DefaultTabController(
     length: 4,
@@ -275,94 +271,91 @@ class ReportsScreen extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 20),
-            if (walletServicesAllowed) ...[
-              Text(
-                'GCash Services • All Time',
-                style: Theme.of(c).textTheme.titleLarge,
-              ),
-              FutureBuilder<Map<String, Object?>>(
-                future: repository.gcashServiceSummary(),
-                builder: (_, services) {
-                  if (services.hasError) {
-                    return const Text(
-                      'Could not load GCash service totals. Reopen Reports to try again.',
-                    );
-                  }
-                  if (!services.hasData) return const LinearProgressIndicator();
-                  final g = services.data!;
-                  final fees =
-                      (g['cash_in_fees']! as int) +
-                      (g['cash_out_fees']! as int);
-                  return Wrap(
-                    spacing: 10,
-                    runSpacing: 10,
-                    children: [
-                      SizedBox(
-                        width: 280,
-                        child: _total(
-                          'Cash-In (${g['cash_in_count']})',
-                          g['cash_in_principal']! as int,
-                        ),
-                      ),
-                      SizedBox(
-                        width: 280,
-                        child: _total(
-                          'Cash-Out (${g['cash_out_count']})',
-                          g['cash_out_principal']! as int,
-                        ),
-                      ),
-                      SizedBox(width: 280, child: _total('Fees Earned', fees)),
-                    ],
+            Text(
+              'GCash Services • All Time',
+              style: Theme.of(c).textTheme.titleLarge,
+            ),
+            FutureBuilder<Map<String, Object?>>(
+              future: repository.gcashServiceSummary(),
+              builder: (_, services) {
+                if (services.hasError) {
+                  return const Text(
+                    'Could not load GCash service totals. Reopen Reports to try again.',
                   );
-                },
-              ),
-              const SizedBox(height: 20),
-              Text(
-                'Maya Services • All Time',
-                style: Theme.of(c).textTheme.titleLarge,
-              ),
-              FutureBuilder<Map<String, Object?>>(
-                future: repository.gcashServiceSummary(maya: true),
-                builder: (_, services) {
-                  if (services.hasError) {
-                    return const Text(
-                      'Could not load Maya service totals. Reopen Reports to try again.',
-                    );
-                  }
-                  if (!services.hasData) return const LinearProgressIndicator();
-                  final m = services.data!;
-                  return Wrap(
-                    spacing: 10,
-                    runSpacing: 10,
-                    children: [
-                      SizedBox(
-                        width: 280,
-                        child: _total(
-                          'Cash-In (${m['cash_in_count']})',
-                          m['cash_in_principal']! as int,
-                        ),
+                }
+                if (!services.hasData) return const LinearProgressIndicator();
+                final g = services.data!;
+                final fees =
+                    (g['cash_in_fees']! as int) + (g['cash_out_fees']! as int);
+                return Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [
+                    SizedBox(
+                      width: 280,
+                      child: _total(
+                        'Cash-In (${g['cash_in_count']})',
+                        g['cash_in_principal']! as int,
                       ),
-                      SizedBox(
-                        width: 280,
-                        child: _total(
-                          'Cash-Out (${m['cash_out_count']})',
-                          m['cash_out_principal']! as int,
-                        ),
+                    ),
+                    SizedBox(
+                      width: 280,
+                      child: _total(
+                        'Cash-Out (${g['cash_out_count']})',
+                        g['cash_out_principal']! as int,
                       ),
-                      SizedBox(
-                        width: 280,
-                        child: _total(
-                          'Fees Earned',
-                          (m['cash_in_fees']! as int) +
-                              (m['cash_out_fees']! as int),
-                        ),
-                      ),
-                    ],
+                    ),
+                    SizedBox(width: 280, child: _total('Fees Earned', fees)),
+                  ],
+                );
+              },
+            ),
+            const SizedBox(height: 20),
+            Text(
+              'Maya Services • All Time',
+              style: Theme.of(c).textTheme.titleLarge,
+            ),
+            FutureBuilder<Map<String, Object?>>(
+              future: repository.gcashServiceSummary(maya: true),
+              builder: (_, services) {
+                if (services.hasError) {
+                  return const Text(
+                    'Could not load Maya service totals. Reopen Reports to try again.',
                   );
-                },
-              ),
-              const SizedBox(height: 20),
-            ],
+                }
+                if (!services.hasData) return const LinearProgressIndicator();
+                final m = services.data!;
+                return Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [
+                    SizedBox(
+                      width: 280,
+                      child: _total(
+                        'Cash-In (${m['cash_in_count']})',
+                        m['cash_in_principal']! as int,
+                      ),
+                    ),
+                    SizedBox(
+                      width: 280,
+                      child: _total(
+                        'Cash-Out (${m['cash_out_count']})',
+                        m['cash_out_principal']! as int,
+                      ),
+                    ),
+                    SizedBox(
+                      width: 280,
+                      child: _total(
+                        'Fees Earned',
+                        (m['cash_in_fees']! as int) +
+                            (m['cash_out_fees']! as int),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+            const SizedBox(height: 20),
             Text(
               'Frequently Sold Products',
               style: Theme.of(c).textTheme.titleLarge,
@@ -716,7 +709,13 @@ class _RowsScreen extends StatelessWidget {
                               'base_unit_label',
                             }.contains(e.key),
                           )
-                          .map((e) => '${_rowLabel(e.key)}: ${_value(row, e)}')
+                          .where(
+                            (e) => e.value != null && _rowLabel(e.key) != null,
+                          )
+                          .map(
+                            (e) =>
+                                '${_rowLabel(e.key)}: ${_value(context, row, e)}',
+                          )
                           .join('\n'),
                     ),
                   ),
@@ -756,7 +755,8 @@ class _RowsScreen extends StatelessWidget {
         subtitle: Text(
           [
             isAdded ? 'Added: $unit' : 'Removed: $unit',
-            if (row['occurred_at'] != null) 'When: ${row['occurred_at']}',
+            if (row['occurred_at'] != null)
+              'When: ${displayRecordDate(context, row['occurred_at'])}',
             if (note != null && note.isNotEmpty) 'Note: $note',
           ].join('\n'),
         ),
@@ -775,21 +775,28 @@ class _RowsScreen extends StatelessWidget {
     );
   }
 
-  String _rowLabel(String key) => switch (key) {
-    'reference' => 'Reference',
-    'occurred_at' || 'created_at' => 'Date and Time',
+  String? _rowLabel(String key) => switch (key) {
+    'reference' => 'Record',
+    'occurred_at' || 'created_at' || 'paid_at' => 'Date and time',
     'quantity' || 'quantity_change' => 'Quantity',
-    'amount_centavos' || 'total_centavos' => 'Amount',
+    'amount_centavos' ||
+    'total_centavos' ||
+    'amount_change_centavos' => 'Amount',
     'balance' => 'Balance',
     'notes' => 'Notes',
     'type' || 'entry_type' => 'Type',
     'payment_method' => 'Paid with',
     'gcash_reference' => 'GCash Reference',
+    'payment_reference' => 'Payment reference',
     'status' => 'Status',
-    _ => key.replaceAll('_', ' '),
+    _ => null,
   };
 
-  Object? _value(Map<String, Object?> row, MapEntry<String, Object?> entry) {
+  Object? _value(
+    BuildContext context,
+    Map<String, Object?> row,
+    MapEntry<String, Object?> entry,
+  ) {
     if (entry.key == 'quantity' || entry.key == 'quantity_change') {
       final value = entry.value! as int;
       final sign = value < 0 ? '-' : '';
@@ -798,6 +805,9 @@ class _RowsScreen extends StatelessWidget {
     if (entry.key.endsWith('_centavos') && entry.value is int) {
       return standardMoney(entry.value! as int);
     }
+    if (const {'occurred_at', 'created_at', 'paid_at'}.contains(entry.key)) {
+      return displayRecordDate(context, entry.value);
+    }
     if (entry.key == 'status') {
       return DisplayLabels.status(entry.value);
     }
@@ -805,6 +815,9 @@ class _RowsScreen extends StatelessWidget {
       return DisplayLabels.paymentMethod(entry.value);
     }
     if (entry.key == 'type' || entry.key == 'entry_type') {
+      if (entry.value == 'Existing UTANG' || entry.value == 'UTANG Sale') {
+        return entry.value;
+      }
       return DisplayLabels.movement(entry.value);
     }
     return entry.value;

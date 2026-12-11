@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../widgets/app_back_navigation.dart';
 
@@ -88,6 +89,7 @@ Future<bool> showPackageStockInDialog({
                   TextField(
                     controller: count,
                     enabled: !submitting,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                     keyboardType: TextInputType.number,
                     decoration: InputDecoration(
                       labelText: shortName

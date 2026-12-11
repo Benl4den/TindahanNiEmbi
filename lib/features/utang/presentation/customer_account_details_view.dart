@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/formatters/display_labels.dart';
+import '../../../core/formatters/record_reference.dart';
 import '../../../core/formatters/number_format.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../models/customer.dart';
@@ -492,10 +493,15 @@ class CustomerAccountDetailsView extends StatelessWidget {
     final isUtang = entry.type.startsWith('UTANG');
     final isReversal = entry.type.endsWith('REVERSAL');
     final positive = entry.amountCentavos >= 0;
+    final isProductSale = entry.type == 'UTANG' && !entry.isExistingBalance;
+    final product = entry.firstProductName?.trim() ?? '';
+    final otherItems = (entry.itemCount ?? 1) - 1;
     final title = switch (entry.type) {
       'UTANG_REVERSAL' => 'UTANG Sale Reversed',
       'PAYMENT_REVERSAL' => 'Payment Reversed',
       _ when entry.isExistingBalance => 'Existing UTANG',
+      _ when isProductSale && product.isNotEmpty =>
+        otherItems > 0 ? '$product + $otherItems more' : product,
       _ when isUtang => 'UTANG Sale',
       _ => 'Payment Received',
     };
@@ -514,14 +520,24 @@ class CustomerAccountDetailsView extends StatelessWidget {
     final time = TimeOfDay.fromDateTime(entry.occurredAt.toLocal())
         .format(context);
     final id = isUtang
-        ? '${entry.isExistingBalance ? 'EXU' : 'UTG'}-${(entry.utangTransactionId ?? 0).toString().padLeft(6, '0')}'
+        ? 'UTG-${(entry.utangTransactionId ?? 0).toString().padLeft(6, '0')}'
         : 'PAY-${(entry.paymentId ?? 0).toString().padLeft(6, '0')}';
+    final notePreview =
+        entry.utangNote?.trim().replaceAll(RegExp(r'\s+'), ' ') ?? '';
     final metadata = [
       time,
       if (!isUtang && entry.paymentMethod != null)
         DisplayLabels.paymentMethod(entry.paymentMethod),
-      id,
-      if (isUtang && !entry.isExistingBalance && entry.itemCount != null)
+      if (entry.isExistingBalance) ...[
+        if (notePreview.isNotEmpty) notePreview,
+      ] else if (isProductSale) ...[
+        if (product.isNotEmpty) 'UTANG Sale',
+      ] else
+        displayRecordReference(id),
+      if (isUtang &&
+          !entry.isExistingBalance &&
+          !isProductSale &&
+          entry.itemCount != null)
         '${entry.itemCount} ${entry.itemCount == 1 ? 'item' : 'items'}',
       if (!isUtang && entry.paymentReference?.isNotEmpty == true)
         entry.paymentReference!,
@@ -546,7 +562,14 @@ class CustomerAccountDetailsView extends StatelessWidget {
                     ?.copyWith(fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 3),
-              Text(metadata, style: Theme.of(context).textTheme.bodySmall),
+              Text(
+                metadata,
+                style: Theme.of(context).textTheme.bodySmall,
+                maxLines: entry.isExistingBalance ? 1 : null,
+                overflow: entry.isExistingBalance
+                    ? TextOverflow.ellipsis
+                    : null,
+              ),
             ],
           ),
         ),

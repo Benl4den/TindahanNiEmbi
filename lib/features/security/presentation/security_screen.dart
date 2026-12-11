@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../widgets/app_back_navigation.dart';
 
 import '../../../services/auth_service.dart';
 import '../../../services/settings_service.dart';
+import 'change_owner_pin_dialog.dart';
 
 class SecurityScreen extends StatefulWidget {
   const SecurityScreen({super.key, required this.auth});
@@ -43,6 +45,26 @@ class _State extends State<SecurityScreen> {
     body: ListView(
       padding: const EdgeInsets.all(24),
       children: [
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.lock_outline),
+            title: const Text('Change Owner PIN'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () async {
+              final changed = await showDialog<bool>(
+                context: context,
+                barrierDismissible: false,
+                builder: (_) => ChangeOwnerPinDialog(auth: widget.auth),
+              );
+              if (changed == true && context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Owner PIN changed.')),
+                );
+              }
+            },
+          ),
+        ),
+        const SizedBox(height: 20),
         Text(
           'Staff Accounts',
           style: Theme.of(context).textTheme.headlineSmall
@@ -301,6 +323,7 @@ class _StaffEditorDialogState extends State<_StaffEditorDialog> {
                 controller: pin,
                 onChanged: (_) => setState(() {}),
                 obscureText: !visible,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                 keyboardType: TextInputType.number,
                 maxLength: 4,
                 decoration: InputDecoration(
@@ -324,6 +347,7 @@ class _StaffEditorDialogState extends State<_StaffEditorDialog> {
                 controller: confirm,
                 onChanged: (_) => setState(() {}),
                 obscureText: !visible,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                 keyboardType: TextInputType.number,
                 maxLength: 4,
                 decoration: InputDecoration(

@@ -7,7 +7,6 @@ import 'package:tindahan_ni_embi/database/app_database.dart';
 import 'package:tindahan_ni_embi/features/loans/presentation/loan_management_screen.dart';
 import 'package:tindahan_ni_embi/models/payment_method.dart';
 import 'package:tindahan_ni_embi/repositories/loan_repository.dart';
-import 'package:tindahan_ni_embi/services/feature_access_service.dart';
 import 'package:tindahan_ni_embi/services/auth_service.dart';
 
 void main() {
@@ -31,10 +30,6 @@ void main() {
       MaterialApp(
         home: LoanManagementScreen(
           repository: LoanRepository(db, actorRole: 'OWNER'),
-          access: FeatureAccessService(
-            db,
-            planController: AppPlanController(OpenAccessPlanSource()),
-          ),
         ),
       ),
     );
@@ -113,15 +108,7 @@ void main() {
     });
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: LoanManagementScreen(
-          repository: repository,
-          access: FeatureAccessService(
-            db,
-            planController: AppPlanController(OpenAccessPlanSource()),
-          ),
-        ),
-      ),
+      MaterialApp(home: LoanManagementScreen(repository: repository)),
     );
     await tester.runAsync(
       () async => Future<void>.delayed(const Duration(milliseconds: 100)),
@@ -154,9 +141,7 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('open loan screen reacts to development plan changes', (
-    tester,
-  ) async {
+  testWidgets('loan screen opens with live data', (tester) async {
     tester.view.physicalSize = const Size(1400, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(() {
@@ -164,18 +149,12 @@ void main() {
       tester.view.resetDevicePixelRatio();
     });
     final directory = await tester.runAsync(
-      () => Directory.systemTemp.createTemp('loan_plan_test_'),
+      () => Directory.systemTemp.createTemp('loan_screen_test_'),
     );
     if (directory == null) {
       throw StateError('Test directory could not be created.');
     }
     addTearDown(() => directory.delete(recursive: true));
-    final controller = AppPlanController(
-      DevelopmentPlanSource(
-        enabled: true,
-        preferenceFile: () async => File('${directory.path}/plan.txt'),
-      ),
-    );
     final app = AppDatabase(
       factory: databaseFactoryFfi,
       databasePath: inMemoryDatabasePath,
@@ -187,7 +166,6 @@ void main() {
       MaterialApp(
         home: LoanManagementScreen(
           repository: LoanRepository(db, actorRole: 'OWNER'),
-          access: FeatureAccessService(db, planController: controller),
         ),
       ),
     );
@@ -195,23 +173,8 @@ void main() {
       () async => Future<void>.delayed(const Duration(milliseconds: 100)),
     );
     await tester.pumpAndSettle();
-    expect(find.text('PRO FEATURE'), findsOneWidget);
-
-    await tester.runAsync(() => controller.setDevelopmentPlan(AppPlan.pro));
-    await tester.pump();
-    await tester.runAsync(
-      () async => Future<void>.delayed(const Duration(milliseconds: 100)),
-    );
-    await tester.pumpAndSettle();
+    expect(find.text('PRO FEATURE'), findsNothing);
     expect(find.text('Add Lender'), findsOneWidget);
-
-    await tester.runAsync(() => controller.setDevelopmentPlan(AppPlan.free));
-    await tester.pump();
-    await tester.runAsync(
-      () async => Future<void>.delayed(const Duration(milliseconds: 100)),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('PRO FEATURE'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -235,10 +198,6 @@ void main() {
       MaterialApp(
         home: LoanManagementScreen(
           repository: LoanRepository(db, actorRole: 'OWNER'),
-          access: FeatureAccessService(
-            db,
-            planController: AppPlanController(OpenAccessPlanSource()),
-          ),
         ),
       ),
     );
@@ -332,15 +291,8 @@ void main() {
     final repository = LoanRepository(db, actorRole: 'OWNER');
     await tester.runAsync(() => repository.createLender('Rusi'));
 
-    Widget screen() => MaterialApp(
-      home: LoanManagementScreen(
-        repository: repository,
-        access: FeatureAccessService(
-          db,
-          planController: AppPlanController(OpenAccessPlanSource()),
-        ),
-      ),
-    );
+    Widget screen() =>
+        MaterialApp(home: LoanManagementScreen(repository: repository));
     await tester.pumpWidget(screen());
     await tester.runAsync(
       () async => Future<void>.delayed(const Duration(milliseconds: 100)),
@@ -462,15 +414,7 @@ void main() {
     expect(rows.single['paid_centavos'], 50000);
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: LoanManagementScreen(
-          repository: repository,
-          access: FeatureAccessService(
-            db,
-            planController: AppPlanController(OpenAccessPlanSource()),
-          ),
-        ),
-      ),
+      MaterialApp(home: LoanManagementScreen(repository: repository)),
     );
     await tester.runAsync(
       () async => Future<void>.delayed(const Duration(milliseconds: 100)),
@@ -519,15 +463,7 @@ void main() {
       );
     });
     await tester.pumpWidget(
-      MaterialApp(
-        home: LoanManagementScreen(
-          repository: repository,
-          access: FeatureAccessService(
-            db,
-            planController: AppPlanController(OpenAccessPlanSource()),
-          ),
-        ),
-      ),
+      MaterialApp(home: LoanManagementScreen(repository: repository)),
     );
     await tester.runAsync(
       () async => Future<void>.delayed(const Duration(milliseconds: 100)),

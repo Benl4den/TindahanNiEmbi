@@ -4,7 +4,6 @@ import '../../../widgets/brand_logo.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/foundation.dart' show kDebugMode;
 
 import '../../../widgets/app_back_navigation.dart';
 
@@ -42,7 +41,6 @@ import '../../../services/data_integrity_service.dart';
 import '../../../services/storage_management_service.dart';
 import '../../../services/app_refresh_controller.dart';
 import '../../../services/settings_service.dart';
-import '../../../services/feature_access_service.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../activity_logs/presentation/activity_logs_screen.dart';
 import '../../activity_logs/presentation/staff_activity_screen.dart';
@@ -115,118 +113,7 @@ class _State extends State<AppShell> {
   int? pendingConsignorId;
   int? pendingConsignmentProductId;
   bool railExpanded = true;
-  bool _savingDevelopmentPlan = false;
-  String? _developmentPlanError;
-  Future<AppPlan>? _developmentPlanLoad;
   String get role => widget.role == UserRole.owner ? 'OWNER' : 'STAFF';
-  bool get _walletServicesAllowed =>
-      FeatureAccessService(widget.database)
-          .allowsCurrent(ProFeature.gcashServices);
-
-  Widget _developerPlanSection() {
-    final controller = AppPlanController.instance;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
-      child: Card(
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: ListenableBuilder(
-            listenable: controller,
-            builder: (context, _) => FutureBuilder<AppPlan>(
-              future: _developmentPlanLoad ??= controller.load(),
-              builder: (context, snapshot) {
-                final plan = controller.plan;
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Wrap(
-                      spacing: 12,
-                      runSpacing: 8,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
-                          'DEVELOPER TOOLS',
-                          style: Theme.of(context).textTheme.titleLarge,
-                        ),
-                        if (snapshot.hasData)
-                          Chip(label: Text('DEV • ${plan.name.toUpperCase()}')),
-                      ],
-                    ),
-                    const Text('Development builds only'),
-                    const SizedBox(height: 16),
-                    Text(
-                      'Test Plan',
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 8),
-                    if (snapshot.connectionState == ConnectionState.waiting)
-                      const LinearProgressIndicator(),
-                    if (snapshot.hasData)
-                      SegmentedButton<AppPlan>(
-                        segments: const [
-                          ButtonSegment(
-                            value: AppPlan.free,
-                            label: Text('FREE'),
-                          ),
-                          ButtonSegment(value: AppPlan.pro, label: Text('PRO')),
-                        ],
-                        selected: {plan},
-                        onSelectionChanged: _savingDevelopmentPlan
-                            ? null
-                            : (selection) async {
-                                setState(() {
-                                  _savingDevelopmentPlan = true;
-                                  _developmentPlanError = null;
-                                });
-                                try {
-                                  await controller.setDevelopmentPlan(
-                                    selection.single,
-                                  );
-                                } catch (_) {
-                                  if (mounted) {
-                                    setState(
-                                      () => _developmentPlanError = 'Could not save the test plan. Please try again.',
-                                    );
-                                  }
-                                } finally {
-                                  if (mounted) {
-                                    setState(
-                                      () => _savingDevelopmentPlan = false,
-                                    );
-                                  }
-                                }
-                              },
-                      ),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Use this setting to test Free and Pro experiences during development. Store records are not changed.',
-                    ),
-                    if (snapshot.hasError || _developmentPlanError != null) ...[
-                      const SizedBox(height: 8),
-                      Text(
-                        _developmentPlanError ??
-                            'Could not load the test plan.',
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.error,
-                        ),
-                      ),
-                      if (snapshot.hasError)
-                        TextButton(
-                          onPressed: () => setState(
-                            () => _developmentPlanLoad = controller.load(),
-                          ),
-                          child: const Text('Retry'),
-                        ),
-                    ],
-                  ],
-                );
-              },
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 
   Future<void> _showAppearanceDialog() async {
     var selectedPreference = await SettingsService(widget.database)
@@ -335,14 +222,8 @@ class _State extends State<AppShell> {
   void initState() {
     super.initState();
     AppRefreshController.instance.addListener(_dataChanged);
-    AppPlanController.instance.addListener(_planChanged);
-    AppPlanController.instance.load();
     _refreshRestockCount();
     _refreshStoreIdentity();
-  }
-
-  void _planChanged() {
-    if (mounted) setState(() {});
   }
 
   void _dataChanged() {
@@ -401,7 +282,6 @@ class _State extends State<AppShell> {
   @override
   void dispose() {
     AppRefreshController.instance.removeListener(_dataChanged);
-    AppPlanController.instance.removeListener(_planChanged);
     _phoneSaleDetailVisible.dispose();
     super.dispose();
   }
@@ -513,6 +393,7 @@ class _State extends State<AppShell> {
   @override
   Widget build(BuildContext context) {
     final wide = MediaQuery.sizeOf(context).width >= 900;
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     final navigation = <AppDestination, NavigationDestination>{
       AppDestination.dashboard: const NavigationDestination(
         icon: Icon(Icons.dashboard_outlined),
@@ -538,14 +419,6 @@ class _State extends State<AppShell> {
         icon: Icon(Icons.inventory),
         label: 'Products',
       ),
-      AppDestination.inventory: const NavigationDestination(
-        icon: Icon(Icons.inventory_2_outlined),
-        label: 'Inventory',
-      ),
-      AppDestination.categories: const NavigationDestination(
-        icon: Icon(Icons.category_outlined),
-        label: 'Categories',
-      ),
       AppDestination.restock: NavigationDestination(
         icon: Badge(
           isLabelVisible: restockCount > 0,
@@ -553,6 +426,14 @@ class _State extends State<AppShell> {
           child: const Icon(Icons.add_shopping_cart),
         ),
         label: 'Restock',
+      ),
+      AppDestination.inventory: const NavigationDestination(
+        icon: Icon(Icons.inventory_2_outlined),
+        label: 'Inventory',
+      ),
+      AppDestination.categories: const NavigationDestination(
+        icon: Icon(Icons.category_outlined),
+        label: 'Categories',
       ),
       AppDestination.managedBrands: const NavigationDestination(
         icon: Icon(Icons.sell_outlined),
@@ -621,24 +502,43 @@ class _State extends State<AppShell> {
             ),
           if (wide) const VerticalDivider(width: 1),
           Expanded(
-            child: wide
-                ? body
-                : Column(
-                    children: [
-                      if (selected == AppDestination.sales)
-                        ValueListenableBuilder<bool>(
-                          valueListenable: _phoneSaleDetailVisible,
-                          builder: (_, hidden, _) => hidden
-                              ? const SizedBox.shrink()
-                              : _phoneSalesHeader(),
-                        ),
-                      Expanded(child: body),
-                    ],
+            key: const ValueKey('workspace'),
+            child: SafeArea(
+              top: wide || (keyboardOpen && selected == AppDestination.sales),
+              bottom: wide,
+              child: Column(
+                children: [
+                  if (!wide &&
+                      !keyboardOpen &&
+                      selected == AppDestination.sales)
+                    ValueListenableBuilder<bool>(
+                      valueListenable: _phoneSaleDetailVisible,
+                      builder: (_, hidden, _) => hidden
+                          ? const SizedBox.shrink()
+                          : _phoneSalesHeader(),
+                    ),
+                  Expanded(
+                    child: LayoutBuilder(
+                      builder: (context, box) {
+                        // Pages share the width left after navigation. Keep system
+                        // insets and window height available for keyboards and dialogs.
+                        final media = MediaQuery.of(context);
+                        return MediaQuery(
+                          data: media.copyWith(
+                            size: Size(box.maxWidth, media.size.height),
+                          ),
+                          child: body,
+                        );
+                      },
+                    ),
                   ),
+                ],
+              ),
+            ),
           ),
         ],
       ),
-      bottomNavigationBar: wide
+      bottomNavigationBar: wide || keyboardOpen
           ? null
           : ValueListenableBuilder<bool>(
               valueListenable: _phoneSaleDetailVisible,
@@ -697,7 +597,6 @@ class _State extends State<AppShell> {
     categories: SqliteCategoryRepository(widget.database),
     photoService: LocalProductPhotoService(),
     analytics: BrandAnalyticsRepository(widget.database),
-    access: FeatureAccessService(widget.database),
   );
 
   Widget _walletScreen(PaymentMethod provider, {String? initialServiceType}) =>
@@ -714,7 +613,6 @@ class _State extends State<AppShell> {
           provider: provider,
         ),
         auth: AuthService(widget.database),
-        access: FeatureAccessService(widget.database),
         initialServiceType: initialServiceType,
       );
 
@@ -725,7 +623,6 @@ class _State extends State<AppShell> {
           ? DashboardScreen(
               refreshRevision: dashboardRevision,
               database: widget.database,
-              walletServicesAllowed: _walletServicesAllowed,
               navigate: (target) {
                 dashboardAddExpense = target == AppDestination.expenses;
                 _select(target);
@@ -764,7 +661,6 @@ class _State extends State<AppShell> {
               : null,
           drafts: SaleDraftRepository(widget.database),
           cashServicesLauncher: CashServicesShortcut(
-            access: FeatureAccessService(widget.database),
             gcash: PaymentAccountingRepository(
               widget.database,
               actorRole: role,
@@ -833,7 +729,6 @@ class _State extends State<AppShell> {
           : _denied(),
     AppDestination.inventory => InventoryScreen(
       repository: InventoryRepository(widget.database, actorRole: role),
-      access: FeatureAccessService(widget.database),
     ),
     AppDestination.restock => RestockScreen(
       operations: OperationsRepository(widget.database),
@@ -853,7 +748,6 @@ class _State extends State<AppShell> {
               ),
               categoryRepository: SqliteCategoryRepository(widget.database),
               photoService: LocalProductPhotoService(),
-              access: FeatureAccessService(widget.database),
             )
           : _denied(),
     AppDestination.utang => UtangCustomerScreen(
@@ -874,15 +768,11 @@ class _State extends State<AppShell> {
       widget.role == UserRole.owner
           ? DailyClosingScreen(
               repository: OperationsRepository(widget.database),
-              walletServicesAllowed: _walletServicesAllowed,
             )
           : _denied(),
     AppDestination.reports =>
       widget.role == UserRole.owner
-          ? ReportsScreen(
-              repository: ReportsRepository(widget.database),
-              walletServicesAllowed: _walletServicesAllowed,
-            )
+          ? ReportsScreen(repository: ReportsRepository(widget.database))
           : _denied(),
     AppDestination.supplierContacts =>
       widget.role == UserRole.owner
@@ -894,12 +784,10 @@ class _State extends State<AppShell> {
       widget.role == UserRole.owner
           ? LoanManagementScreen(
               repository: LoanRepository(widget.database, actorRole: role),
-              access: FeatureAccessService(widget.database),
             )
           : _denied(),
     AppDestination.transactionHistory => TransactionHistoryScreen(
       repository: TransactionHistoryRepository(widget.database),
-      access: FeatureAccessService(widget.database),
     ),
     AppDestination.gcashServices => _walletScreen(PaymentMethod.gcash),
     AppDestination.mayaServices => _walletScreen(PaymentMethod.maya),
@@ -913,14 +801,12 @@ class _State extends State<AppShell> {
       widget.role == UserRole.owner
           ? ActivityLogsScreen(
               repository: ActivityLogRepository(widget.database),
-              walletServicesAllowed: _walletServicesAllowed,
             )
           : _denied(),
     AppDestination.staffActivity =>
       widget.role == UserRole.owner
           ? StaffActivityScreen(
               repository: StaffActivityRepository(widget.database),
-              walletServicesAllowed: _walletServicesAllowed,
             )
           : _denied(),
     AppDestination.helpGuide => const HelpGuideScreen(),
@@ -970,296 +856,252 @@ class _State extends State<AppShell> {
           builder: (context, constraints) {
             // Use the animated width, not the destination width, to prevent overflow.
             final expanded = constraints.maxWidth >= 260;
-            return Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 14, 12, 8),
-                  child: Row(
-                    children: [
-                      if (expanded) ...[
-                        const BrandLogo(
-                          key: ValueKey('sidebar-brand-logo'),
-                          size: 34,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
+            final short =
+                constraints.maxHeight <
+                360 * MediaQuery.textScalerOf(context).scale(14) / 14;
+            final navigationList = ListView.builder(
+              shrinkWrap: short,
+              physics: short ? const NeverScrollableScrollPhysics() : null,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              itemCount: navigation.length,
+              itemBuilder: (_, i) {
+                final entry = navigation.entries.elementAt(i);
+                final destination = entry.value;
+                final target = entry.key;
+                final active = selected == target;
+                final sectionStart =
+                    i == 0 ||
+                    navigation.keys.elementAt(i - 1).section != target.section;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (sectionStart) ...[
+                      if (i > 0) const Divider(height: 26),
+                      if (expanded)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(8, 3, 0, 9),
                           child: Text(
-                            'TindaSari PH',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.titleMedium
-                                ?.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                  color: colors.primary,
-                                ),
-                          ),
-                        ),
-                        toggle(),
-                      ] else
-                        const BrandLogo(
-                          key: ValueKey('sidebar-brand-logo'),
-                          size: 38,
-                        ),
-                    ],
-                  ),
-                ),
-                if (!expanded) toggle(),
-                if (expanded) _storeIdentityCard(colors),
-                const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 16),
-                  child: Divider(height: 20),
-                ),
-                Expanded(
-                  child: ListView.builder(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    itemCount: navigation.length,
-                    itemBuilder: (_, i) {
-                      final entry = navigation.entries.elementAt(i);
-                      final destination = entry.value;
-                      final target = entry.key;
-                      final active = selected == target;
-                      final proLocked =
-                          widget.role == UserRole.owner &&
-                          AppPlanController.instance.plan == AppPlan.free &&
-                          target.proLocked;
-                      final sectionStart =
-                          i == 0 ||
-                          navigation.keys.elementAt(i - 1).section !=
-                              target.section;
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          if (sectionStart) ...[
-                            if (i > 0) const Divider(height: 26),
-                            if (expanded)
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(8, 3, 0, 9),
-                                child: Text(
-                                  target.section.toUpperCase(),
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    letterSpacing: 1,
-                                    fontWeight: FontWeight.w700,
-                                    color: colors.onSurfaceVariant,
-                                  ),
-                                ),
-                              ),
-                          ],
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 5),
-                            child: Tooltip(
-                              message: expanded
-                                  ? ''
-                                  : '${destination.label}${target == AppDestination.products && productCount > 0 ? ' • $productCount total' : ''}${proLocked ? ' • PRO' : ''}',
-                              decoration: BoxDecoration(
-                                color: colors.surfaceContainerHighest,
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              textStyle: TextStyle(
-                                color: colors.onSurface,
-                                fontSize: 14,
-                              ),
-                              child: Material(
-                                color: active
-                                    ? colors.primaryContainer
-                                    : Colors.transparent,
-                                borderRadius: BorderRadius.circular(14),
-                                child: InkWell(
-                                  borderRadius: BorderRadius.circular(14),
-                                  onTap: () => _select(target),
-                                  child: SizedBox(
-                                    height: 52,
-                                    child: Row(
-                                      mainAxisAlignment: expanded
-                                          ? MainAxisAlignment.start
-                                          : MainAxisAlignment.center,
-                                      children: [
-                                        if (expanded) const SizedBox(width: 14),
-                                        IconTheme(
-                                          data: IconThemeData(
-                                            size: 27,
-                                            color: active
-                                                ? colors.primary
-                                                : colors.onSurface,
-                                          ),
-                                          child:
-                                              !expanded &&
-                                                  target ==
-                                                      AppDestination.products
-                                              ? Badge(
-                                                  isLabelVisible:
-                                                      productCount > 0,
-                                                  label: Text('$productCount'),
-                                                  backgroundColor: colors
-                                                      .surfaceContainerHighest,
-                                                  textColor:
-                                                      colors.onSurfaceVariant,
-                                                  child: destination.icon,
-                                                )
-                                              : !expanded && proLocked
-                                              ? Badge(
-                                                  label: const Text(
-                                                    'PRO',
-                                                    style: TextStyle(
-                                                      fontSize: 8,
-                                                    ),
-                                                  ),
-                                                  backgroundColor: const Color(
-                                                    0xFFFFD879,
-                                                  ),
-                                                  textColor: const Color(
-                                                    0xFF312100,
-                                                  ),
-                                                  child: destination.icon,
-                                                )
-                                              : destination.icon,
-                                        ),
-                                        if (expanded) ...[
-                                          const SizedBox(width: 16),
-                                          Expanded(
-                                            child: Text(
-                                              destination.label,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                fontSize: 15,
-                                                fontWeight: active
-                                                    ? FontWeight.w700
-                                                    : FontWeight.w600,
-                                                color: colors.onSurface,
-                                              ),
-                                            ),
-                                          ),
-                                          if (target ==
-                                                  AppDestination.products &&
-                                              productCount > 0)
-                                            Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 8,
-                                                    vertical: 3,
-                                                  ),
-                                              decoration: BoxDecoration(
-                                                color: colors
-                                                    .surfaceContainerHighest,
-                                                borderRadius:
-                                                    BorderRadius.circular(12),
-                                              ),
-                                              child: Text(
-                                                '$productCount',
-                                                style: TextStyle(
-                                                  color:
-                                                      colors.onSurfaceVariant,
-                                                  fontSize: 12,
-                                                  fontWeight: FontWeight.w700,
-                                                ),
-                                              ),
-                                            ),
-                                          if (proLocked)
-                                            Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 6,
-                                                    vertical: 3,
-                                                  ),
-                                              decoration: BoxDecoration(
-                                                color: const Color(0xFFFFD879),
-                                                borderRadius:
-                                                    BorderRadius.circular(7),
-                                              ),
-                                              child: const Text(
-                                                'PRO',
-                                                style: TextStyle(
-                                                  color: Color(0xFF312100),
-                                                  fontSize: 10,
-                                                  fontWeight: FontWeight.w800,
-                                                ),
-                                              ),
-                                            ),
-                                          if (active)
-                                            Icon(
-                                              Icons.chevron_right,
-                                              size: 21,
-                                              color: colors.primary,
-                                            ),
-                                          const SizedBox(width: 12),
-                                        ],
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
+                            target.section.toUpperCase(),
+                            style: TextStyle(
+                              fontSize: 12,
+                              letterSpacing: 1,
+                              fontWeight: FontWeight.w700,
+                              color: colors.onSurfaceVariant,
                             ),
                           ),
-                        ],
-                      );
-                    },
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Material(
-                    color: colors.primaryContainer,
-                    borderRadius: BorderRadius.circular(16),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(16),
-                      onTap: widget.lock,
+                        ),
+                    ],
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 5),
                       child: Tooltip(
-                        message: expanded ? '' : 'Lock App',
-                        child: SizedBox(
-                          height: 66,
-                          child: Row(
-                            mainAxisAlignment: expanded
-                                ? MainAxisAlignment.start
-                                : MainAxisAlignment.center,
-                            children: [
-                              if (expanded) const SizedBox(width: 16),
-                              Icon(
-                                Icons.lock_outline,
-                                size: 29,
-                                color: colors.onSurface,
-                              ),
-                              if (expanded) ...[
-                                const SizedBox(width: 14),
-                                Expanded(
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        'Lock App',
+                        message: expanded
+                            ? ''
+                            : '${destination.label}${target == AppDestination.products && productCount > 0 ? ' • $productCount total' : ''}',
+                        decoration: BoxDecoration(
+                          color: colors.surfaceContainerHighest,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        textStyle: TextStyle(
+                          color: colors.onSurface,
+                          fontSize: 14,
+                        ),
+                        child: Material(
+                          color: active
+                              ? colors.primaryContainer
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(14),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(14),
+                            onTap: () => _select(target),
+                            child: SizedBox(
+                              height: 52,
+                              child: Row(
+                                mainAxisAlignment: expanded
+                                    ? MainAxisAlignment.start
+                                    : MainAxisAlignment.center,
+                                children: [
+                                  if (expanded) const SizedBox(width: 14),
+                                  IconTheme(
+                                    data: IconThemeData(
+                                      size: 27,
+                                      color: active
+                                          ? colors.primary
+                                          : colors.onSurface,
+                                    ),
+                                    child:
+                                        !expanded &&
+                                            target == AppDestination.products
+                                        ? Badge(
+                                            isLabelVisible: productCount > 0,
+                                            label: Text('$productCount'),
+                                            backgroundColor:
+                                                colors.surfaceContainerHighest,
+                                            textColor: colors.onSurfaceVariant,
+                                            child: destination.icon,
+                                          )
+                                        : destination.icon,
+                                  ),
+                                  if (expanded) ...[
+                                    const SizedBox(width: 16),
+                                    Expanded(
+                                      child: Text(
+                                        destination.label,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
-                                          fontSize: 16,
-                                          fontWeight: FontWeight.w700,
+                                          fontSize: 15,
+                                          fontWeight: active
+                                              ? FontWeight.w700
+                                              : FontWeight.w600,
                                           color: colors.onSurface,
                                         ),
                                       ),
-                                      Text(
-                                        'Keep your store secure',
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          color: colors.onSurfaceVariant,
+                                    ),
+                                    if (target == AppDestination.products &&
+                                        productCount > 0)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 3,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: colors.surfaceContainerHighest,
+                                          borderRadius: BorderRadius.circular(
+                                            12,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          '$productCount',
+                                          style: TextStyle(
+                                            color: colors.onSurfaceVariant,
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700,
+                                          ),
                                         ),
                                       ),
-                                    ],
-                                  ),
-                                ),
-                                Icon(
-                                  Icons.chevron_right,
-                                  color: colors.onSurface,
-                                ),
-                                const SizedBox(width: 12),
-                              ],
-                            ],
+                                    if (active)
+                                      Icon(
+                                        Icons.chevron_right,
+                                        size: 21,
+                                        color: colors.primary,
+                                      ),
+                                    const SizedBox(width: 12),
+                                  ],
+                                ],
+                              ),
+                            ),
                           ),
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            );
+            final children = <Widget>[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 14, 12, 8),
+                child: Row(
+                  children: [
+                    if (expanded) ...[
+                      const BrandLogo(
+                        key: ValueKey('sidebar-brand-logo'),
+                        size: 34,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'TindaSari PH',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.titleMedium
+                              ?.copyWith(
+                                fontWeight: FontWeight.w700,
+                                color: colors.primary,
+                              ),
+                        ),
+                      ),
+                      toggle(),
+                    ] else
+                      const BrandLogo(
+                        key: ValueKey('sidebar-brand-logo'),
+                        size: 38,
+                      ),
+                  ],
+                ),
+              ),
+              if (!expanded) toggle(),
+              if (expanded) _storeIdentityCard(colors),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16),
+                child: Divider(height: 20),
+              ),
+              if (short) navigationList else Expanded(child: navigationList),
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: Material(
+                  color: colors.primaryContainer,
+                  borderRadius: BorderRadius.circular(16),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: widget.lock,
+                    child: Tooltip(
+                      message: expanded ? '' : 'Lock App',
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 66),
+                        child: Row(
+                          mainAxisAlignment: expanded
+                              ? MainAxisAlignment.start
+                              : MainAxisAlignment.center,
+                          children: [
+                            if (expanded) const SizedBox(width: 16),
+                            Icon(
+                              Icons.lock_outline,
+                              size: 29,
+                              color: colors.onSurface,
+                            ),
+                            if (expanded) ...[
+                              const SizedBox(width: 14),
+                              Expanded(
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Lock App',
+                                      style: TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w700,
+                                        color: colors.onSurface,
+                                      ),
+                                    ),
+                                    Text(
+                                      'Keep your store secure',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: colors.onSurfaceVariant,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Icon(
+                                Icons.chevron_right,
+                                color: colors.onSurface,
+                              ),
+                              const SizedBox(width: 12),
+                            ],
+                          ],
                         ),
                       ),
                     ),
                   ),
                 ),
-              ],
-            );
+              ),
+            ];
+            return short
+                ? ListView(children: children)
+                : Column(children: children);
           },
         ),
       ),
@@ -1363,20 +1205,6 @@ class _State extends State<AppShell> {
                   icon: const Icon(Icons.menu),
                 ),
                 const Expanded(child: BrandLogo(horizontal: true, size: 34)),
-                Padding(
-                  padding: const EdgeInsets.only(right: 12),
-                  child: Tooltip(
-                    message: widget.role == UserRole.owner ? 'Owner' : 'Staff',
-                    child: CircleAvatar(
-                      radius: 17,
-                      child: Icon(
-                        Icons.person_outline,
-                        size: 20,
-                        color: Theme.of(context).colorScheme.onPrimaryContainer,
-                      ),
-                    ),
-                  ),
-                ),
               ],
             ),
           ),
@@ -1451,12 +1279,7 @@ class _State extends State<AppShell> {
                               ),
                             )
                           : Text(entries[i].$1),
-                      trailing:
-                          owner &&
-                              AppPlanController.instance.plan == AppPlan.free &&
-                              entries[i].$4?.proLocked == true
-                          ? const Chip(label: Text('PRO'))
-                          : const Icon(Icons.chevron_right),
+                      trailing: const Icon(Icons.chevron_right),
                       onTap: entries[i].$3,
                     ),
                   ],
@@ -1627,7 +1450,6 @@ class _State extends State<AppShell> {
                     () => openPage(
                       ActivityLogsScreen(
                         repository: ActivityLogRepository(widget.database),
-                        walletServicesAllowed: _walletServicesAllowed,
                       ),
                     ),
                     null,
@@ -1639,7 +1461,6 @@ class _State extends State<AppShell> {
                     () => openPage(
                       StaffActivityScreen(
                         repository: StaffActivityRepository(widget.database),
-                        walletServicesAllowed: _walletServicesAllowed,
                       ),
                     ),
                     null,
@@ -1734,7 +1555,7 @@ class _State extends State<AppShell> {
             ),
           if (owner)
             (
-              label: 'Check Data Integrity',
+              label: 'Check Store Records',
               icon: Icons.fact_check_outlined,
               page: IntegrityScreen(
                 service: DataIntegrityService(widget.database),
@@ -1775,7 +1596,7 @@ class _State extends State<AppShell> {
           (x) => const {
             'Backup & Restore',
             'Storage Management',
-            'Check Data Integrity',
+            'Check Store Records',
           }.contains(x.label),
         )
         .toList();
@@ -1875,8 +1696,6 @@ class _State extends State<AppShell> {
             maintenance,
           ),
           section('ABOUT', 'App information', about),
-          if (showDeveloperPlanTools(debugBuild: kDebugMode, owner: owner))
-            _developerPlanSection(),
         ],
       ),
     );

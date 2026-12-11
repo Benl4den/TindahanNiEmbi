@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../core/formatters/number_format.dart';
 import '../../../models/product_unit.dart';
@@ -251,6 +252,7 @@ class _UnitsPackagingEditorState extends State<UnitsPackagingEditor> {
           final quantityField = TextFormField(
             key: ValueKey('purchase-qty-$index-${item.baseQuantity}'),
             initialValue: '${item.baseQuantity}',
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
             keyboardType: TextInputType.number,
             decoration: InputDecoration(
               labelText: widget.cigaretteMode && index == 0
@@ -322,6 +324,7 @@ class _UnitsPackagingEditorState extends State<UnitsPackagingEditor> {
           final quantityField = TextFormField(
             key: ValueKey('sale-qty-$index-${item.baseQuantity}'),
             initialValue: '${item.baseQuantity}',
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
             keyboardType: TextInputType.number,
             readOnly: widget.cigaretteMode && index == 0,
             decoration: InputDecoration(

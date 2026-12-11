@@ -30,6 +30,7 @@ class CashSaleRepository {
       '''SELECT COALESCE(SUM(total_centavos),0) total, COUNT(*) count FROM (
       SELECT total_centavos,occurred_at,status FROM cash_sales UNION ALL
       SELECT total_centavos,occurred_at,status FROM utang_transactions
+      WHERE COALESCE(is_existing_balance,0)=0
     ) WHERE status='POSTED' AND occurred_at>=? AND occurred_at<?''',
       [start, end],
     )).single;

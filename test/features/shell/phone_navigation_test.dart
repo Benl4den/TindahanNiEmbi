@@ -72,8 +72,8 @@ void main() {
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 120)),
     );
-    await tester.pumpAndSettle();
-    expect(find.text('PRO FEATURE'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.text('PRO FEATURE'), findsNothing);
     expect(
       tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
       3,
@@ -273,13 +273,17 @@ void main() {
     expect(find.text('Security & Staff'), findsOneWidget);
     expect(find.text('Backup & Restore'), findsOneWidget);
     expect(find.text('Storage Management'), findsOneWidget);
-    expect(find.text('Check Data Integrity'), findsOneWidget);
+    expect(find.text('Check Store Records'), findsOneWidget);
+    expect(find.text('DEVELOPER TOOLS'), findsNothing);
+    expect(find.text('Test Plan'), findsNothing);
     expect(tester.takeException(), isNull);
 
     tester.view.physicalSize = const Size(1400, 900);
     await tester.pump(const Duration(milliseconds: 350));
     await tester.pump();
     expect(find.text('Backup & Restore'), findsOneWidget);
+    expect(find.text('DEVELOPER TOOLS'), findsNothing);
+    expect(find.text('Test Plan'), findsNothing);
     expect(tester.takeException(), isNull);
 
     tester.view.physicalSize = const Size(390, 844);
@@ -371,6 +375,17 @@ void main() {
     );
     await tester.pump();
     expect(find.byType(StaffActivityScreen), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('Settings'),
+      260,
+      scrollable: sidebar,
+    );
+    await tester.tap(find.text('Settings').first);
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.text('APP PREFERENCES'), findsOneWidget);
+    expect(find.text('DEVELOPER TOOLS'), findsNothing);
+    expect(find.text('Test Plan'), findsNothing);
 
     await tester.scrollUntilVisible(
       find.text('Help & Guide'),

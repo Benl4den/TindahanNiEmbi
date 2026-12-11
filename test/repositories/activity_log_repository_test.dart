@@ -94,9 +94,13 @@ void main() {
         await ActivityLogRepository(db).forDate(at.toLocal()),
         hasLength(3),
       );
-      final freeLogs = await ActivityLogRepository(db)
-          .forDate(at.toLocal(), includeWalletServices: false);
-      expect(freeLogs.map((x) => x.description), ['Cash sale completed']);
+      final allLogs = await ActivityLogRepository(db).forDate(at.toLocal());
+      expect(
+        allLogs.map((x) => x.description),
+        contains('Cash sale completed'),
+      );
+      expect(allLogs.map((x) => x.eventType), contains('GCASH_CASH_IN'));
+      expect(allLogs.map((x) => x.eventType), contains('MAYA_ADJUSTMENT_IN'));
       await expectLater(
         db.update(
           'activity_logs',

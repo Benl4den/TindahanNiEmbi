@@ -24,7 +24,7 @@ class RestockScreen extends StatefulWidget {
 }
 
 class _State extends State<RestockScreen> {
-  String filter = 'NEEDS';
+  String filter = 'ALL';
   String search = '';
   late Future<List<RestockItem>> data;
   late Future<List<RestockItem>> allData;
@@ -36,7 +36,7 @@ class _State extends State<RestockScreen> {
 
   void reload() {
     data = widget.operations.restock(filter: filter);
-    allData = widget.operations.restock(filter: 'ALL');
+    allData = filter == 'ALL' ? data : widget.operations.restock(filter: 'ALL');
   }
 
   Future<void> stock(RestockItem item) async {
@@ -125,7 +125,6 @@ class _State extends State<RestockScreen> {
                     builder: (_, box) {
                       final chips = <Widget>[
                         for (final x in [
-                          ('NEEDS', 'Needs Restock'),
                           ('ALL', 'All'),
                           ('LOW', 'Low Stock'),
                           ('OUT', 'Out of Stock'),
@@ -162,14 +161,15 @@ class _State extends State<RestockScreen> {
                       }
                       return Row(
                         children: [
+                          Expanded(flex: 3, child: searchField),
+                          const SizedBox(width: 16),
                           Expanded(
+                            flex: 2,
                             child: SingleChildScrollView(
                               scrollDirection: Axis.horizontal,
                               child: Row(spacing: 8, children: chips),
                             ),
                           ),
-                          const SizedBox(width: 16),
-                          SizedBox(width: 300, child: searchField),
                         ],
                       );
                     },
@@ -198,24 +198,7 @@ class _State extends State<RestockScreen> {
                           )
                           .toList();
                       if (visible.isEmpty) {
-                        final stocked = search.isEmpty && filter == 'NEEDS';
-                        return AppStateView(
-                          icon: stocked
-                              ? Icons.inventory_2_outlined
-                              : Icons.search_off,
-                          title: stocked
-                              ? 'All products are sufficiently stocked'
-                              : 'No products match this view',
-                          message: stocked
-                              ? 'You’re ready for the next sale. Low-stock products appear here automatically when they reach their Low Stock Alert At setting. Review that setting in Products as demand changes.'
-                              : 'Try another filter or search to find a product.',
-                          actionLabel: 'View All Stock',
-                          onAction: () => setState(() {
-                            filter = 'ALL';
-                            search = '';
-                            reload();
-                          }),
-                        );
+                        return _emptyList();
                       }
                       return ListView.builder(
                         padding: const EdgeInsets.all(16),
@@ -251,7 +234,7 @@ class _State extends State<RestockScreen> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      'Current: ${productQuantityText(x.product, x.product.currentQuantity)}${x.isConsignment ? ' • ${x.consignorName ?? 'Consignment'}' : ''}',
+                                      'Current: ${productQuantityText(x.product, x.product.currentQuantity)}${x.isConsignment ? ' • ${x.consignorName ?? 'Supplier stock'}' : ''}',
                                     ),
                                     if (out || low)
                                       Text(
@@ -315,22 +298,7 @@ class _State extends State<RestockScreen> {
       } else if (!snapshot.hasData) {
         state = const AppLoadingView(label: 'Loading restock list…');
       } else if (visible.isEmpty) {
-        final stocked = search.isEmpty && filter == 'NEEDS';
-        state = AppStateView(
-          icon: stocked ? Icons.inventory_2_outlined : Icons.search_off,
-          title: stocked
-              ? 'All products are sufficiently stocked'
-              : 'No products match this view',
-          message: stocked
-              ? 'Low-stock products appear here when they reach their Low Stock Alert At setting.'
-              : 'Try another filter or search to find a product.',
-          actionLabel: 'View All Stock',
-          onAction: () => setState(() {
-            filter = 'ALL';
-            search = '';
-            reload();
-          }),
-        );
+        state = _emptyList();
       }
       return ListView.builder(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
@@ -344,6 +312,14 @@ class _State extends State<RestockScreen> {
       );
     },
   );
+
+  Widget _emptyList() {
+    final showingAll = filter == 'ALL' && search.isEmpty;
+    return AppStateView.empty(
+      title: showingAll ? 'No products yet' : 'No products match this view',
+      message: showingAll ? 'Add products in Products to see them here.' : null,
+    );
+  }
 
   Widget _compactSummary() => FutureBuilder<List<RestockItem>>(
     future: allData,
@@ -393,7 +369,6 @@ class _State extends State<RestockScreen> {
             spacing: 8,
             children: [
               for (final option in [
-                ('NEEDS', 'Needs Restock'),
                 ('ALL', 'All'),
                 ('LOW', 'Low Stock'),
                 ('OUT', 'Out of Stock'),

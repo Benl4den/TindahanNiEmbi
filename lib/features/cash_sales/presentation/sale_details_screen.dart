@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../core/formatters/display_labels.dart';
+import '../../../core/formatters/record_reference.dart';
 
+import '../../../core/formatters/record_date.dart';
 import '../../../core/formatters/number_format.dart';
 
 import '../../../repositories/cash_sale_repository.dart';
@@ -42,7 +45,7 @@ class SaleDetailsScreen extends StatelessWidget {
           padding: const EdgeInsets.all(24),
           children: [
             Text(
-              d.sale.reference,
+              displayRecordReference(d.sale.reference),
               style: Theme.of(context).textTheme.headlineSmall,
             ),
             Text(
@@ -79,7 +82,7 @@ class SaleDetailsScreen extends StatelessWidget {
                       'Cancelled by: ${cancellation['actor_name'] ?? 'Not recorded'}',
                     ),
                     subtitle: Text(
-                      'Cancelled at: ${cancellation['occurred_at']}\nReason: ${cancellation['reason']}',
+                      'Cancelled at: ${displayRecordDate(context, cancellation['occurred_at'])}\nReason: ${cancellation['reason']}',
                     ),
                   );
                 },
@@ -100,8 +103,8 @@ class SaleDetailsScreen extends StatelessWidget {
                   ),
                   subtitle: Text(
                     original
-                        ? 'Fixed by SALE-${(r['replacement_entity_id']! as int).toString().padLeft(6, '0')}\nRecorded by: ${r['actor_name'] ?? 'Not recorded'}\nFixed at: ${r['occurred_at']}\nReason: ${r['reason']}'
-                        : 'Fix for SALE-${(r['original_entity_id']! as int).toString().padLeft(6, '0')}\nReason: ${r['reason']}',
+                        ? 'A corrected sale was recorded.\nRecorded by: ${r['actor_name'] ?? 'Not recorded'}\nFixed at: ${displayRecordDate(context, r['occurred_at'])}\nReason: ${r['reason']}'
+                        : 'This sale replaces a corrected entry.\nReason: ${r['reason']}',
                   ),
                 );
               },
@@ -192,7 +195,7 @@ class SaleDetailsScreen extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'ORIGINAL — ${details.sale.reference}\n${details.sale.itemCount} items • ${standardMoney(details.sale.totalCentavos)}',
+                      'ORIGINAL — ${displayRecordReference(details.sale.reference)}\n${details.sale.itemCount} items • ${standardMoney(details.sale.totalCentavos)}',
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                     const Divider(),
@@ -286,6 +289,7 @@ class SaleDetailsScreen extends StatelessWidget {
                       controller: pin,
                       onChanged: (_) => set(() => pinError = null),
                       obscureText: true,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                       keyboardType: TextInputType.number,
                       decoration: InputDecoration(
                         labelText: 'Owner PIN',
@@ -411,6 +415,7 @@ class SaleDetailsScreen extends StatelessWidget {
                   controller: pin,
                   onChanged: (_) => set(() => pinError = null),
                   obscureText: true,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                   keyboardType: TextInputType.number,
                   decoration: InputDecoration(
                     labelText: 'Owner PIN',

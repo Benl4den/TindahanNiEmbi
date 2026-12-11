@@ -1,10 +1,8 @@
-import 'dart:async';
-import 'dart:ui' as ui;
+import 'dart:io';
 
 import '../widgets/brand_logo.dart';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../core/constants/app_strings.dart';
@@ -13,9 +11,9 @@ import '../database/app_database.dart';
 import '../features/security/presentation/auth_gate.dart';
 import '../features/shell/presentation/app_shell.dart';
 import '../services/auth_service.dart';
-import '../services/device_orientation_policy.dart';
 import '../repositories/category_repository.dart';
 import '../services/settings_service.dart';
+import '../services/store_photo_service.dart';
 import '../widgets/app_state_view.dart';
 
 class TindahanNiEmbiApp extends StatefulWidget {
@@ -25,49 +23,31 @@ class TindahanNiEmbiApp extends StatefulWidget {
   State<TindahanNiEmbiApp> createState() => _State();
 }
 
-class _State extends State<TindahanNiEmbiApp> with WidgetsBindingObserver {
+class _State extends State<TindahanNiEmbiApp> {
   late final AppDatabase db;
   late Future<Database> startup;
   AppThemePreference themePreference = AppThemePreference.system;
   int _sessionVersion = 0;
-  ui.FlutterView? _view;
-  bool? _lastCompactDisplay;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
     db = widget.database ?? AppDatabase();
     startup = _bootstrap();
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _view = View.maybeOf(context);
-    _syncOrientation();
-  }
-
-  @override
-  void didChangeMetrics() => _syncOrientation();
-
-  void _syncOrientation() {
-    final display = _view?.display;
-    if (display == null) return;
-    final isCompact = isCompactDisplay(display.size, display.devicePixelRatio);
-    if (_lastCompactDisplay == isCompact) return;
-    _lastCompactDisplay = isCompact;
-    unawaited(
-      SystemChrome.setPreferredOrientations(
-        preferredOrientationsForDisplay(display),
-      ),
-    );
   }
 
   Future<Database> _bootstrap() async {
     final database = await db.database;
     await SqliteCategoryRepository(database).ensureDefaultCategories();
-    final savedPreference = await SettingsService(database).themePreference;
+    final settings = SettingsService(database);
+    if (Platform.isAndroid) {
+      try {
+        await StorePhotoRecoveryService().recoverPending(settings);
+      } catch (error) {
+        debugPrint('Could not recover a store photo: $error');
+      }
+    }
+    final savedPreference = await settings.themePreference;
     // Rebuild MaterialApp itself; FutureBuilder only rebuilds its home subtree.
     if (mounted) setState(() => themePreference = savedPreference);
     return database;
@@ -87,7 +67,6 @@ class _State extends State<TindahanNiEmbiApp> with WidgetsBindingObserver {
   });
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
     db.close();
     super.dispose();
   }
@@ -104,26 +83,6 @@ class _State extends State<TindahanNiEmbiApp> with WidgetsBindingObserver {
       AppThemePreference.dark => ThemeMode.dark,
     },
     themeAnimationDuration: Duration.zero,
-    builder: (context, child) {
-      if (child == null) return const SizedBox.shrink();
-      final display = View.maybeOf(context)?.display;
-      if (display == null ||
-          !requiresTabletLandscapePrompt(
-            display.size,
-            display.devicePixelRatio,
-            MediaQuery.sizeOf(context),
-          )) {
-        return child;
-      }
-      return Stack(
-        fit: StackFit.expand,
-        children: [
-          // Preserve the current route and form state until the tablet rotates.
-          IgnorePointer(ignoring: true, child: child),
-          const _TabletLandscapePrompt(),
-        ],
-      );
-    },
     home: FutureBuilder(
       future: startup,
       builder: (_, s) {
@@ -153,44 +112,6 @@ class _State extends State<TindahanNiEmbiApp> with WidgetsBindingObserver {
           ),
         );
       },
-    ),
-  );
-}
-
-class _TabletLandscapePrompt extends StatelessWidget {
-  const _TabletLandscapePrompt();
-
-  @override
-  Widget build(BuildContext context) => Material(
-    color: Theme.of(context).colorScheme.surface,
-    child: SafeArea(
-      child: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.screen_rotation_outlined,
-                size: 56,
-                color: Theme.of(context).colorScheme.primary,
-              ),
-              const SizedBox(height: 20),
-              Text(
-                'Rotate your tablet to landscape',
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.headlineSmall,
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'TindaSari PH is available in landscape on tablets.',
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodyMedium,
-              ),
-            ],
-          ),
-        ),
-      ),
     ),
   );
 }

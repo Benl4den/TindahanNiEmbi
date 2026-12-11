@@ -9,7 +9,7 @@ import 'package:tindahan_ni_embi/services/auth_service.dart';
 void main() {
   sqfliteFfiInit();
   testWidgets(
-    'Free sidebar names both wallet service modules and opens locked previews',
+    'tablet sidebar opens both wallet service modules without plan locks',
     (tester) async {
       tester.view.physicalSize = const Size(1600, 900);
       tester.view.devicePixelRatio = 1;
@@ -40,24 +40,28 @@ void main() {
       await tester.pump(const Duration(milliseconds: 350));
       expect(find.text('GCash Services'), findsOneWidget);
       expect(find.text('Maya Services'), findsOneWidget);
-      expect(find.text('PRO'), findsWidgets);
+      expect(find.text('PRO'), findsNothing);
       await tester.tap(find.text('GCash Services'));
       await tester.pump();
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 180)),
       );
       await tester.pump();
-      expect(find.text('Manage GCash services in one place'), findsOneWidget);
-      expect(find.text('PRO FEATURE'), findsOneWidget);
+      expect(find.text('GCash Services'), findsWidgets);
+      expect(find.text('PRO FEATURE'), findsNothing);
       await tester.tap(find.text('Maya Services').first);
       await tester.pump();
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 180)),
       );
       await tester.pump();
-      expect(find.text('Manage Maya services in one place'), findsOneWidget);
-      expect(find.text('PRO FEATURE'), findsOneWidget);
+      expect(find.text('Maya Services'), findsWidgets);
+      expect(find.text('PRO FEATURE'), findsNothing);
       expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 200)),
+      );
     },
   );
 }

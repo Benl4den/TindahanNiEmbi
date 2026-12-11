@@ -23,12 +23,10 @@ class DashboardScreen extends StatefulWidget {
     required this.database,
     required this.navigate,
     this.refreshRevision = 0,
-    this.walletServicesAllowed = true,
   });
   final Database database;
   final void Function(AppDestination) navigate;
   final int refreshRevision;
-  final bool walletServicesAllowed;
   @override
   State<DashboardScreen> createState() => _DashboardState();
 }
@@ -55,8 +53,7 @@ class _DashboardState extends State<DashboardScreen> {
   void didUpdateWidget(covariant DashboardScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.refreshRevision != widget.refreshRevision ||
-        oldWidget.database != widget.database ||
-        oldWidget.walletServicesAllowed != widget.walletServicesAllowed) {
+        oldWidget.database != widget.database) {
       reload();
     }
   }
@@ -82,16 +79,12 @@ class _DashboardState extends State<DashboardScreen> {
         Future.wait<Object>([
           OperationsRepository(widget.database).daily(start, endDate: end),
           DashboardRepository(widget.database).summary(),
-          widget.walletServicesAllowed
-              ? widget.database.rawQuery(
-                  'SELECT COALESCE(SUM(amount_change_centavos),0) balance FROM gcash_ledger_entries',
-                )
-              : Future<List<Map<String, Object?>>>.value(const []),
-          widget.walletServicesAllowed
-              ? widget.database.rawQuery(
-                  'SELECT COALESCE(SUM(amount_change_centavos),0) balance FROM maya_ledger_entries',
-                )
-              : Future<List<Map<String, Object?>>>.value(const []),
+          widget.database.rawQuery(
+            'SELECT COALESCE(SUM(amount_change_centavos),0) balance FROM gcash_ledger_entries',
+          ),
+          widget.database.rawQuery(
+            'SELECT COALESCE(SUM(amount_change_centavos),0) balance FROM maya_ledger_entries',
+          ),
           widget.database.rawQuery(
             'SELECT name,photo_path,current_quantity,base_unit_code,base_unit_label FROM products WHERE is_archived=0 AND current_quantity<=minimum_stock_level ORDER BY current_quantity ASC,name COLLATE NOCASE LIMIT 5',
           ),
@@ -105,7 +98,6 @@ class _DashboardState extends State<DashboardScreen> {
             a.created_at,a.actor_name FROM
               (SELECT id,event_type,description,created_at,actor_name
                FROM activity_logs
-               WHERE ${widget.walletServicesAllowed ? '1=1' : "COALESCE(related_entity_type,'') NOT IN ('GCASH_SERVICE','MAYA_SERVICE','GCASH_LEDGER','MAYA_LEDGER') AND event_type NOT LIKE 'GCASH_%' AND event_type NOT LIKE 'MAYA_%'"}
                ORDER BY created_at DESC,id DESC LIMIT 5) a
             ORDER BY a.created_at DESC,a.id DESC'''),
           widget.database.rawQuery(
@@ -118,6 +110,23 @@ class _DashboardState extends State<DashboardScreen> {
             ],
           ),
           InventoryRepository(widget.database).ownedHealth(),
+          widget.database
+              .rawQuery(
+                '''
+            SELECT COALESCE(SUM(l.amount_change_centavos), 0) AS total,
+              COUNT(CASE WHEN l.entry_type = 'UTANG' AND u.status = 'POSTED' THEN 1 END) AS count
+            FROM customer_ledger_entries l
+            JOIN utang_transactions u ON u.id = l.utang_transaction_id
+            WHERE u.is_existing_balance = 1
+              AND l.entry_type IN ('UTANG', 'UTANG_REVERSAL')
+              AND l.occurred_at >= ? AND l.occurred_at < ?
+            ''',
+                [
+                  start.toUtc().toIso8601String(),
+                  end.toUtc().toIso8601String(),
+                ],
+              )
+              .then((rows) => rows.single),
         ]).then((result) {
           if (mounted && request == _request) updatedAt = DateTime.now();
           return result;
@@ -345,6 +354,9 @@ class _DashboardState extends State<DashboardScreen> {
         final alerts = snapshot.data![4] as List<Map<String, Object?>>;
         final activity = snapshot.data![5] as List<Map<String, Object?>>;
         final counts = snapshot.data![6] as List<Map<String, Object?>>;
+        final existingUtang = snapshot.data![8] as Map<String, Object?>;
+        final existingUtangAmount = existingUtang['total']! as int;
+        final utangAdded = x.newUtang + existingUtangAmount;
         final salesCount = counts.fold<int>(
           0,
           (sum, row) => sum + (row['count']! as int),
@@ -362,6 +374,8 @@ class _DashboardState extends State<DashboardScreen> {
             x,
             snapshot.data![7] as OwnedInventoryHealth,
             counts,
+            utangAdded: utangAdded,
+            existingUtangCount: existingUtang['count']! as int,
           );
         }
         return _frame(
@@ -407,9 +421,12 @@ class _DashboardState extends State<DashboardScreen> {
                     final cards = <Widget>[
                       metric(
                         'New UTANG',
-                        standardMoney(x.newUtang),
+                        standardMoney(utangAdded),
                         Icons.people_outline,
                         accent('utang'),
+                        caption: existingUtangAmount == 0
+                            ? null
+                            : 'Existing UTANG: ${standardMoney(existingUtangAmount)}',
                       ),
                       metric(
                         'UTANG Payments',
@@ -423,34 +440,31 @@ class _DashboardState extends State<DashboardScreen> {
                         Icons.receipt_long_outlined,
                         accent('expense'),
                       ),
-                      if (widget.walletServicesAllowed) ...[
-                        metric(
-                          'Current GCash Balance',
-                          standardMoney(wallet.single['balance']! as int),
-                          Icons.account_balance_wallet_outlined,
-                          accent('gcash'),
-                        ),
-                        metric(
-                          'Current Maya Balance',
-                          standardMoney(mayaWallet.single['balance']! as int),
-                          Icons.account_balance_wallet_outlined,
-                          accent('gcash'),
-                        ),
-                      ],
+                      metric(
+                        'Current GCash Balance',
+                        standardMoney(wallet.single['balance']! as int),
+                        Icons.account_balance_wallet_outlined,
+                        accent('gcash'),
+                      ),
+                      metric(
+                        'Current Maya Balance',
+                        standardMoney(mayaWallet.single['balance']! as int),
+                        Icons.account_balance_wallet_outlined,
+                        accent('gcash'),
+                      ),
                       metric(
                         'Amount Owed to Suppliers',
                         standardMoney(current.supplierPayableCentavos),
                         Icons.handshake_outlined,
                         accent('consignment'),
                       ),
-                      if (widget.walletServicesAllowed)
-                        metric(
-                          '${x.transactionCount} ${x.transactionCount == 1 ? 'transaction' : 'transactions'} $periodDescription',
-                          '',
-                          Icons.history,
-                          accent(''),
-                          caption: 'Includes sales, payments, expenses, supplier payments, e-wallet services, and loan activity.',
-                        ),
+                      metric(
+                        '${x.transactionCount} ${x.transactionCount == 1 ? 'transaction' : 'transactions'} $periodDescription',
+                        '',
+                        Icons.history,
+                        accent(''),
+                        caption: 'Includes sales, payments, expenses, supplier payments, e-wallet services, and loan activity.',
+                      ),
                     ];
                     return BalancedCardGrid(children: cards);
                   },
@@ -564,8 +578,10 @@ class _DashboardState extends State<DashboardScreen> {
   Widget _phoneDashboard(
     DailyClosingSummary summary,
     OwnedInventoryHealth inventory,
-    List<Map<String, Object?>> counts,
-  ) {
+    List<Map<String, Object?>> counts, {
+    required int utangAdded,
+    required int existingUtangCount,
+  }) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final now = DateTime.now();
@@ -575,7 +591,9 @@ class _DashboardState extends State<DashboardScreen> {
       0,
       (total, row) => total + (row['count'] as int? ?? 0),
     );
-    final utangCount = counts.length > 1 ? counts[1]['count'] as int? ?? 0 : 0;
+    final utangCount =
+        (counts.length > 1 ? counts[1]['count'] as int? ?? 0 : 0) +
+        existingUtangCount;
     const headerGreen = Color(0xFF07553B);
     final warning = context.semanticColors.warning;
     final danger = context.semanticColors.danger;
@@ -891,22 +909,18 @@ class _DashboardState extends State<DashboardScreen> {
                         metricCard(
                           'gcash',
                           'GCash Fees',
-                          widget.walletServicesAllowed
-                              ? standardMoney(
-                                  summary.cashInServiceFees +
-                                      summary.cashOutServiceFees,
-                                )
-                              : '—',
-                          widget.walletServicesAllowed
-                              ? '${summary.cashInServiceCount + summary.cashOutServiceCount} services'
-                              : 'PRO',
+                          standardMoney(
+                            summary.cashInServiceFees +
+                                summary.cashOutServiceFees,
+                          ),
+                          '${summary.cashInServiceCount + summary.cashOutServiceCount} services',
                           Icons.account_balance_wallet_outlined,
                           const Color(0xFF2368D3),
                         ),
                         metricCard(
                           'utang',
                           'New UTANG',
-                          standardMoney(summary.newUtang),
+                          standardMoney(utangAdded),
                           '$utangCount ${utangCount == 1 ? 'transaction' : 'transactions'}',
                           Icons.receipt_long_outlined,
                           danger,

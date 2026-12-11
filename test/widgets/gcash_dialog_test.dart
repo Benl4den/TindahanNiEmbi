@@ -8,14 +8,8 @@ import 'package:tindahan_ni_embi/models/payment_method.dart';
 import 'package:tindahan_ni_embi/repositories/gcash_service_repository.dart';
 import 'package:tindahan_ni_embi/repositories/payment_accounting_repository.dart';
 import 'package:tindahan_ni_embi/services/auth_service.dart';
-import 'package:tindahan_ni_embi/services/feature_access_service.dart';
 
 class StubDb extends Fake implements Database {}
-
-FeatureAccessService proAccess() => FeatureAccessService(
-  StubDb(),
-  planController: AppPlanController(OpenAccessPlanSource()),
-);
 
 class Wallet extends PaymentAccountingRepository {
   Wallet() : super(StubDb());
@@ -44,10 +38,8 @@ class Auth extends AuthService {
 }
 
 class Services extends GCashServiceRepository {
-  Services({
-    super.provider = PaymentMethod.gcash,
-    this.balance = 200000,
-  }) : super(StubDb());
+  Services({super.provider = PaymentMethod.gcash, this.balance = 200000})
+    : super(StubDb());
   int balance;
   int calls = 0;
   List<GCashServiceTransaction> rows = [];
@@ -117,18 +109,6 @@ class DistinctServices extends GCashServiceRepository {
   }
 }
 
-class MutablePlanSource extends AppPlanSource {
-  AppPlan _plan = AppPlan.free;
-  @override
-  AppPlan get plan => _plan;
-  @override
-  Future<AppPlan> load() async => _plan;
-  void update(AppPlan plan) {
-    _plan = plan;
-    notifyListeners();
-  }
-}
-
 void main() {
   for (final provider in [PaymentMethod.gcash, PaymentMethod.maya]) {
     testWidgets('${provider.name} Cash-In explains the shortfall and fee', (
@@ -146,7 +126,6 @@ void main() {
             repository: DistinctWallet(provider, 0),
             services: services,
             auth: Auth(),
-            access: proAccess(),
           ),
         ),
       );
@@ -201,57 +180,22 @@ void main() {
   }
 
   for (final provider in [PaymentMethod.gcash, PaymentMethod.maya]) {
-    testWidgets('${provider.name} Free preview hides data and switches live', (
-      tester,
-    ) async {
+    testWidgets('${provider.name} shows live wallet data', (tester) async {
       final walletName = provider == PaymentMethod.maya ? 'Maya' : 'GCash';
       final wallet = DistinctWallet(provider, 123400);
       final services = DistinctServices(provider);
-      final source = MutablePlanSource();
-      final controller = AppPlanController(source);
-      final access = FeatureAccessService(StubDb(), planController: controller);
-      addTearDown(controller.dispose);
       await tester.pumpWidget(
         MaterialApp(
           home: GCashScreen(
             repository: wallet,
             services: services,
             auth: Auth(),
-            access: access,
           ),
         ),
       );
       await tester.pumpAndSettle();
-      expect(
-        find.text('Manage $walletName services in one place'),
-        findsOneWidget,
-      );
-      expect(find.text('$walletName Services'), findsOneWidget);
-      expect(find.text('PRO FEATURE'), findsOneWidget);
-      expect(find.text('Current $walletName Balance'), findsOneWidget);
-      expect(find.text('Cash-In Today'), findsOneWidget);
-      expect(find.text('Cash-Out Today'), findsOneWidget);
-      expect(find.text('Service Fees'), findsOneWidget);
-      expect(
-        find.text('Use owner-authorized wallet adjustments'),
-        findsOneWidget,
-      );
-      expect(find.text('Preview Pro'), findsOneWidget);
-      expect(find.text('₱1,234.00'), findsNothing);
-      expect(find.text('₱12.00'), findsNothing);
-      expect(find.text('₱34.00'), findsNothing);
-      expect(find.text('₱53.00'), findsNothing);
-      expect(find.text('Transaction History'), findsNothing);
-      expect(find.text('Add Adjustment'), findsNothing);
-      expect(find.widgetWithText(FilledButton, 'Cash-In'), findsNothing);
-      expect(find.widgetWithText(FilledButton, 'Cash-Out'), findsNothing);
-      expect(wallet.summaryReads, 0);
-      expect(wallet.historyReads, 0);
-      expect(services.feeReads, 0);
-      expect(services.historyReads, 0);
-
-      source.update(AppPlan.pro);
-      await tester.pumpAndSettle();
+      expect(find.text('$walletName Services'), findsWidgets);
+      expect(find.text('PRO FEATURE'), findsNothing);
       expect(find.text('₱1,234.00'), findsOneWidget);
       expect(find.text('₱53.00'), findsOneWidget);
       expect(find.text('Transaction History'), findsOneWidget);
@@ -260,19 +204,6 @@ void main() {
       expect(find.widgetWithText(FilledButton, 'Cash-Out'), findsOneWidget);
       expect(wallet.summaryReads, greaterThan(0));
       expect(services.feeReads, greaterThan(0));
-
-      final readsBeforeDowngrade = wallet.summaryReads;
-      source.update(AppPlan.free);
-      await tester.pumpAndSettle();
-      expect(find.text('₱1,234.00'), findsNothing);
-      expect(find.text('Transaction History'), findsNothing);
-      expect(find.text('Preview Pro'), findsOneWidget);
-      expect(wallet.summaryReads, readsBeforeDowngrade);
-
-      source.update(AppPlan.pro);
-      await tester.pumpAndSettle();
-      expect(find.text('₱1,234.00'), findsOneWidget);
-      expect(wallet.summaryReads, greaterThan(readsBeforeDowngrade));
       expect(tester.takeException(), isNull);
     });
   }
@@ -287,7 +218,6 @@ void main() {
             repository: DistinctWallet(provider, balance),
             services: DistinctServices(provider),
             auth: Auth(),
-            access: proAccess(),
           ),
         ),
       );
@@ -327,7 +257,6 @@ void main() {
             repository: Wallet(),
             services: services,
             auth: Auth(),
-            access: proAccess(),
           ),
         ),
       );
@@ -367,7 +296,6 @@ void main() {
             repository: wallet,
             services: services,
             auth: Auth(),
-            access: proAccess(),
           ),
         ),
       );
@@ -417,7 +345,6 @@ void main() {
             repository: Wallet(),
             services: services,
             auth: Auth(),
-            access: proAccess(),
           ),
         ),
       );
@@ -460,7 +387,6 @@ void main() {
           repository: Wallet(),
           services: Services(),
           auth: Auth(),
-          access: proAccess(),
         ),
       ),
     );

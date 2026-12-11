@@ -1,12 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../core/formatters/number_format.dart';
 import '../../../models/payment_method.dart';
 import '../../../repositories/loan_repository.dart';
-import '../../../services/feature_access_service.dart';
 import '../../../services/auth_service.dart';
-import '../../../widgets/pro_feature_preview.dart';
-import '../../../widgets/feature_access_builder.dart';
 
 typedef _LoanPageData = ({
   List<Map<String, Object?>> lenders,
@@ -30,13 +28,8 @@ Widget _loanMetric(BuildContext context, String label, int amount) => Column(
 );
 
 class LoanManagementScreen extends StatefulWidget {
-  const LoanManagementScreen({
-    super.key,
-    required this.repository,
-    required this.access,
-  });
+  const LoanManagementScreen({super.key, required this.repository});
   final LoanRepository repository;
-  final FeatureAccessService access;
   @override
   State<LoanManagementScreen> createState() => _LoanManagementScreenState();
 }
@@ -455,6 +448,7 @@ class _LoanManagementScreenState extends State<LoanManagementScreen> {
                   controller: pin,
                   onChanged: (_) => update(() => pinError = null),
                   obscureText: true,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                   keyboardType: TextInputType.number,
                   decoration: InputDecoration(
                     labelText: 'Owner PIN',
@@ -583,6 +577,7 @@ class _LoanManagementScreenState extends State<LoanManagementScreen> {
                 controller: pin,
                 onChanged: (_) => update(() => pinError = null),
                 obscureText: true,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                 keyboardType: TextInputType.number,
                 decoration: InputDecoration(
                   labelText: 'Owner PIN',
@@ -812,9 +807,6 @@ class _LoanManagementScreenState extends State<LoanManagementScreen> {
   }
 
   Future<void> _addLender() async {
-    if (!await widget.access.allows(ProFeature.fiveSixLoanManagement)) {
-      return;
-    }
     if (!mounted) return;
     final name = TextEditingController();
     final person = TextEditingController();
@@ -986,7 +978,6 @@ class _LoanManagementScreenState extends State<LoanManagementScreen> {
   }
 
   Future<void> _add({int? lenderId}) async {
-    if (!await widget.access.allows(ProFeature.fiveSixLoanManagement)) return;
     final lenders = await widget.repository.lenders();
     if (!mounted) return;
     if (lenders.isEmpty) {
@@ -1662,7 +1653,7 @@ class _LoanManagementScreenState extends State<LoanManagementScreen> {
     );
   }
 
-  Widget _proPage(BuildContext context) => FutureBuilder<_LoanPageData>(
+  Widget _loanPage(BuildContext context) => FutureBuilder<_LoanPageData>(
     future: _data,
     builder: (_, snapshot) {
       if (snapshot.hasError) {
@@ -1835,28 +1826,6 @@ class _LoanManagementScreenState extends State<LoanManagementScreen> {
         ],
       ),
     ),
-    body: FeatureAccessBuilder(
-      access: widget.access,
-      feature: ProFeature.fiveSixLoanManagement,
-      builder: (_, allowed) => allowed
-          ? _proPage(context)
-          : const ProFeaturePreview(
-              title: 'Manage your 5/6 loans in one place',
-              description: 'Track the money you borrowed, scheduled collections, remaining balance, and every payment you make.',
-              icon: Icons.account_balance_outlined,
-              metrics: [
-                'Total Borrowed',
-                'Remaining Balance',
-                'Next Collection',
-              ],
-              benefits: [
-                'Manage lenders',
-                'Daily or weekly collection schedules',
-                'Record partial and full payments',
-                'Track remaining balances',
-                'View complete payment history',
-              ],
-            ),
-    ),
+    body: _loanPage(context),
   );
 }

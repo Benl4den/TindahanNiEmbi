@@ -56,7 +56,7 @@ class _State extends State<IntegrityScreen> {
             const Center(child: Icon(Icons.verified_user_outlined, size: 72)),
             const SizedBox(height: 16),
             const Text(
-              'Read-only checks. No financial or inventory data will be changed.',
+              'This checks for problems in your store records. It will not change sales, payments, or stock.',
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 20),
@@ -84,8 +84,8 @@ class _State extends State<IntegrityScreen> {
                   title: Text(section.name),
                   subtitle: Text(
                     section.healthy
-                        ? 'Healthy'
-                        : '${section.problems.length} issue(s)',
+                        ? 'No problems found'
+                        : '${section.problems.length} ${section.problems.length == 1 ? 'problem' : 'problems'} found',
                   ),
                   children: section.problems
                       .map((problem) => ListTile(title: Text(problem)))

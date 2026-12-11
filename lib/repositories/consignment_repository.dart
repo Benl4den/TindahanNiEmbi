@@ -108,7 +108,7 @@ class ConsignmentRepository {
   }) async {
     final clean = name.trim().replaceAll(RegExp(r'\s+'), ' ');
     if (clean.isEmpty) {
-      throw const InvalidConsignmentOperation('Consignor name is required.');
+      throw const InvalidConsignmentOperation('Supplier name is required.');
     }
     if (defaultCategoryId != null) {
       await _requireActiveCategory(db, defaultCategoryId);
@@ -128,11 +128,11 @@ class ConsignmentRepository {
     } on DatabaseException catch (error) {
       if (error.isUniqueConstraintError()) {
         throw const InvalidConsignmentOperation(
-          'A consignor with this name already exists.',
+          'A supplier with this name already exists.',
         );
       }
       throw const InvalidConsignmentOperation(
-        'Could not save the consignor. Please try again.',
+        'Could not save the supplier. Please try again.',
       );
     }
   }
@@ -146,7 +146,7 @@ class ConsignmentRepository {
       whereArgs: [id],
     );
     if (changed == 0) {
-      throw const InvalidConsignmentOperation('Consignor not found.');
+      throw const InvalidConsignmentOperation('Supplier not found.');
     }
     AppRefreshController.instance.dataChanged();
   }
@@ -159,9 +159,7 @@ class ConsignmentRepository {
   }) async {
     final clean = name.trim().replaceAll(RegExp(r'\s+'), ' ');
     if (clean.isEmpty) {
-      throw const InvalidConsignmentOperation(
-        'Company or consignor name is required.',
-      );
+      throw const InvalidConsignmentOperation('Supplier name is required.');
     }
     if (defaultCategoryId != null) {
       await _requireActiveCategory(db, defaultCategoryId);
@@ -179,13 +177,13 @@ class ConsignmentRepository {
         whereArgs: [id],
       );
       if (changed == 0) {
-        throw const InvalidConsignmentOperation('Consignor not found.');
+        throw const InvalidConsignmentOperation('Supplier not found.');
       }
       AppRefreshController.instance.dataChanged();
     } on DatabaseException catch (error) {
       if (error.isUniqueConstraintError()) {
         throw const InvalidConsignmentOperation(
-          'A consignor with this name already exists.',
+          'A supplier with this name already exists.',
         );
       }
       rethrow;
@@ -354,7 +352,7 @@ class ConsignmentRepository {
     );
     if (consignor.isEmpty || product.isEmpty) {
       throw const InvalidConsignmentOperation(
-        'Active consignor and product are required.',
+        'Choose an active supplier and product.',
       );
     }
     final now = DateTime.now().toUtc().toIso8601String(),
@@ -525,7 +523,7 @@ class ConsignmentRepository {
           limit: 1,
         );
         if (party.isEmpty) {
-          throw const InvalidConsignmentOperation('Consignor not found.');
+          throw const InvalidConsignmentOperation('Supplier not found.');
         }
         final balance =
             Sqflite.firstIntValue(
@@ -538,7 +536,7 @@ class ConsignmentRepository {
             0;
         if (amountCentavos > balance) {
           throw const InvalidConsignmentOperation(
-            'Remittance exceeds outstanding payable.',
+            'Supplier payment exceeds the amount owed.',
           );
         }
         final now = DateTime.now().toUtc().toIso8601String();
@@ -573,7 +571,7 @@ class ConsignmentRepository {
           'entry_type': 'REMITTANCE',
           'amount_change_centavos': -amountCentavos,
           'remittance_id': id,
-          'description': 'Supplier remittance',
+          'description': 'Supplier payment',
           'occurred_at': now,
           'created_at': now,
         });

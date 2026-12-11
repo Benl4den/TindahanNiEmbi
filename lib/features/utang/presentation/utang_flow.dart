@@ -1,12 +1,16 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../widgets/app_back_navigation.dart';
+import '../../../widgets/product_grid_delegate.dart';
 
 import '../../../core/formatters/display_labels.dart';
+import '../../../core/formatters/record_reference.dart';
 
 import '../../../core/constants/app_strings.dart';
+import '../../../core/formatters/record_date.dart';
 import '../../../core/formatters/number_format.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../models/customer.dart';
@@ -542,11 +546,11 @@ class _UtangProductsScreenState extends State<UtangProductsScreen> {
         Expanded(
           child: GridView.builder(
             padding: const EdgeInsets.all(16),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 3,
-              childAspectRatio: .72,
-              crossAxisSpacing: 12,
-              mainAxisSpacing: 12,
+            gridDelegate: ProductGridDelegate(
+              context: context,
+              minTileWidth: 180,
+              tileHeight: 280,
+              spacing: 12,
             ),
             itemCount: shown.length,
             itemBuilder: (_, i) {
@@ -562,7 +566,12 @@ class _UtangProductsScreenState extends State<UtangProductsScreen> {
                             const Icon(Icons.inventory_2, size: 60),
                       ),
                     ),
-                    Text(p.name, style: Theme.of(context).textTheme.titleLarge),
+                    Text(
+                      p.name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
                     Text(
                       '${standardMoney(p.sellingPriceCentavos)} • Stock: ${productQuantityText(p, p.currentQuantity)}',
                     ),
@@ -595,42 +604,48 @@ class _UtangProductsScreenState extends State<UtangProductsScreen> {
             },
           ),
         ),
-        SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Total: ${standardMoney(c.totalCentavos)}',
-                    style: Theme.of(context).textTheme.headlineSmall,
-                  ),
+        if (MediaQuery.viewInsetsOf(context).bottom == 0)
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: SizedBox(
+                width: double.infinity,
+                child: OverflowBar(
+                  alignment: MainAxisAlignment.spaceBetween,
+                  overflowAlignment: OverflowBarAlignment.end,
+                  spacing: 8,
+                  children: [
+                    Text(
+                      'Total: ${standardMoney(c.totalCentavos)}',
+                      style: Theme.of(context).textTheme.headlineSmall,
+                    ),
+                    FilledButton(
+                      onPressed: c.totalCentavos == 0
+                          ? null
+                          : () async {
+                              final saved = await Navigator.push<bool>(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => UtangReviewScreen(
+                                    customer: widget.customer,
+                                    selection: c,
+                                    customers: widget.customers,
+                                    utang: widget.utang,
+                                  ),
+                                ),
+                              );
+                              if (saved == true && context.mounted) {
+                                Navigator.pop(context, true);
+                              }
+                            },
+                      child: const Text('Review UTANG Sale'),
+                    ),
+                  ],
                 ),
-                FilledButton(
-                  onPressed: c.totalCentavos == 0
-                      ? null
-                      : () async {
-                          final saved = await Navigator.push<bool>(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => UtangReviewScreen(
-                                customer: widget.customer,
-                                selection: c,
-                                customers: widget.customers,
-                                utang: widget.utang,
-                              ),
-                            ),
-                          );
-                          if (saved == true && context.mounted) {
-                            Navigator.pop(context, true);
-                          }
-                        },
-                  child: const Text('Review UTANG Sale'),
-                ),
-              ],
+              ),
             ),
           ),
-        ),
       ],
     ),
   );
@@ -1041,6 +1056,7 @@ class _CustomerUtangState extends State<CustomerUtangScreen> {
                 controller: pin,
                 onChanged: (_) => set(() => pinError = null),
                 obscureText: true,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                 keyboardType: TextInputType.number,
                 decoration: InputDecoration(
                   labelText: 'Owner PIN',
@@ -1146,8 +1162,8 @@ class _CustomerUtangState extends State<CustomerUtangScreen> {
               if (relation != null)
                 Text(
                   relation['original_entity_id'] == entry.paymentId
-                      ? 'Status: ${DisplayLabels.status('CORRECTED')}\nUpdated Record: PAY-${(relation['replacement_entity_id']! as int).toString().padLeft(6, '0')}\nRecorded by: ${relation['actor_name'] ?? 'Not recorded'}\nFixed at: ${relation['occurred_at']}\nReason: ${relation['reason']}'
-                      : 'Status: ${DisplayLabels.status('POSTED')} — Original Record: PAY-${(relation['original_entity_id']! as int).toString().padLeft(6, '0')}',
+                      ? 'Status: ${DisplayLabels.status('CORRECTED')}\nA corrected payment was recorded.\nRecorded by: ${relation['actor_name'] ?? 'Not recorded'}\nFixed at: ${displayRecordDate(context, relation['occurred_at'])}\nReason: ${relation['reason']}'
+                      : 'Status: ${DisplayLabels.status('POSTED')} • Replaces a corrected payment',
                 ),
             ],
           ),
@@ -1251,6 +1267,7 @@ class _CustomerUtangState extends State<CustomerUtangScreen> {
                     controller: pin,
                     onChanged: (_) => set(() => pinError = null),
                     obscureText: true,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                     keyboardType: TextInputType.number,
                     decoration: InputDecoration(
                       labelText: 'Owner PIN',
@@ -1375,252 +1392,389 @@ class UtangDetailsDialog extends StatelessWidget {
             );
           }
           final d = s.data!, items = d['items']! as List<Map<String, Object?>>;
+          final isExistingBalance = d['is_existing_balance'] == 1;
+          final note = (d['notes'] as String?)?.trim() ?? '';
           final at = DateTime.parse(d['occurred_at']! as String).toLocal();
-          String money(int c) => standardMoney(c);
           return Padding(
             padding: const EdgeInsets.all(24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'UTANG SALE DETAILS',
-                            style: TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                          Text(
-                            d['reference']! as String,
-                            style: Theme.of(context).textTheme.headlineSmall,
-                          ),
-                        ],
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _transactionSummary(
+                    context,
+                    d,
+                    at,
+                    note,
+                    items,
+                    isExistingBalance: isExistingBalance,
+                  ),
+                  if (d['status'] == 'REVERSED')
+                    Chip(label: Text(DisplayLabels.status('REVERSED'))),
+                  if (d['status'] == 'REVERSED')
+                    FutureBuilder<Map<String, Object?>?>(
+                      future: reversals?.cancellation(
+                        utangTransactionId: transactionId,
                       ),
+                      builder: (_, snapshot) {
+                        final cancellation = snapshot.data;
+                        if (cancellation == null) {
+                          return const SizedBox.shrink();
+                        }
+                        return Text(
+                          'Cancelled by: ${cancellation['actor_name'] ?? 'Not recorded'}\nCancelled at: ${displayRecordDate(context, cancellation['occurred_at'])}\nReason: ${cancellation['reason']}',
+                        );
+                      },
                     ),
-                    IconButton(
-                      onPressed: () => Navigator.pop(context),
-                      tooltip: 'Close',
-                      icon: const Icon(Icons.close),
+                  if (reversals != null)
+                    FutureBuilder<Map<String, Object?>?>(
+                      future: CorrectionRepository(reversals!.db)
+                          .relationship('UTANG', transactionId),
+                      builder: (_, s) {
+                        final r = s.data;
+                        if (r == null) return const SizedBox.shrink();
+                        return Text(
+                          r['original_entity_id'] == transactionId
+                              ? '${DisplayLabels.status('CORRECTED')} • A corrected sale was recorded.\nRecorded by: ${r['actor_name'] ?? 'Not recorded'}\nFixed at: ${displayRecordDate(context, r['occurred_at'])}\nReason: ${r['reason']}'
+                              : 'This sale replaces a corrected entry.',
+                        );
+                      },
                     ),
-                  ],
-                ),
-                Text(
-                  d['full_name']! as String,
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                Text(
-                  '${MaterialLocalizations.of(context).formatFullDate(at)}\n${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(at))}',
-                ),
-                const Divider(height: 28),
-                const Text(
-                  'PRODUCTS',
-                  style: TextStyle(fontWeight: FontWeight.w700),
-                ),
-                Expanded(
-                  child: ListView(
-                    children: items
-                        .map(
-                          (x) => ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: Text(x['product_name_snapshot']! as String),
-                            subtitle: Text(_snapshotSubtitle(x)),
-                            trailing: Text(
-                              money(x['line_total_centavos']! as int),
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
+                  const Divider(height: 28),
+                  OverflowBar(
+                    alignment: MainAxisAlignment.spaceBetween,
+                    overflowAlignment: OverflowBarAlignment.end,
+                    spacing: 12,
+                    overflowSpacing: 8,
+                    children: [
+                      if (reversals != null && d['status'] == 'POSTED') ...[
+                        TextButton(
+                          onPressed: () => _correct(context, d),
+                          child: const Text('Fix details'),
+                        ),
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            foregroundColor: Theme.of(context)
+                                .colorScheme
+                                .error,
                           ),
-                        )
-                        .toList(),
-                  ),
-                ),
-                const Divider(),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text(
-                      'TOTAL UTANG',
-                      style: TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                    Text(
-                      money(d['total_centavos']! as int),
-                      style: TextStyle(
-                        fontSize: 28,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.orange.shade800,
-                      ),
-                    ),
-                  ],
-                ),
-                _balance('Previous Balance', money(previousCentavos)),
-                _balance('Current/Resulting Balance', money(resultingCentavos)),
-                if (d['status'] == 'REVERSED')
-                  Chip(label: Text(DisplayLabels.status('REVERSED'))),
-                if (d['status'] == 'REVERSED')
-                  FutureBuilder<Map<String, Object?>?>(
-                    future: reversals?.cancellation(
-                      utangTransactionId: transactionId,
-                    ),
-                    builder: (_, snapshot) {
-                      final cancellation = snapshot.data;
-                      if (cancellation == null) return const SizedBox.shrink();
-                      return Text(
-                        'Cancelled by: ${cancellation['actor_name'] ?? 'Not recorded'}\nCancelled at: ${cancellation['occurred_at']}\nReason: ${cancellation['reason']}',
-                      );
-                    },
-                  ),
-                if (reversals != null)
-                  FutureBuilder<Map<String, Object?>?>(
-                    future: CorrectionRepository(reversals!.db)
-                        .relationship('UTANG', transactionId),
-                    builder: (_, s) {
-                      final r = s.data;
-                      if (r == null) return const SizedBox.shrink();
-                      return Text(
-                        r['original_entity_id'] == transactionId
-                            ? '${DisplayLabels.status('CORRECTED')} • Updated Record: UTG-${(r['replacement_entity_id']! as int).toString().padLeft(6, '0')}\nRecorded by: ${r['actor_name'] ?? 'Not recorded'}\nFixed at: ${r['occurred_at']}\nReason: ${r['reason']}'
-                            : 'Fix for UTG-${(r['original_entity_id']! as int).toString().padLeft(6, '0')}',
-                      );
-                    },
-                  ),
-                const SizedBox(height: 14),
-                FilledButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('Close'),
-                ),
-                if (reversals != null && d['status'] == 'POSTED') ...[
-                  const SizedBox(height: 10),
-                  FilledButton.icon(
-                    onPressed: () => _correct(context, d),
-                    icon: const Icon(Icons.edit_note),
-                    label: const Text('Fix UTANG Sale Details'),
-                  ),
-                  const SizedBox(height: 10),
-                  FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: Colors.red.shade700,
-                    ),
-                    onPressed: () async {
-                      final reason = TextEditingController(),
-                          pin = TextEditingController();
-                      String? error;
-                      String? pinError;
-                      var submitted = false, saving = false;
-                      final done = await showDialog<bool>(
-                        context: context,
-                        builder: (x) => StatefulBuilder(
-                          builder: (_, set) => AlertDialog(
-                            title: const Text('Cancel UTANG Sale?'),
-                            content: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                TextField(
-                                  controller: reason,
-                                  onChanged: (_) => set(() {}),
-                                  decoration: InputDecoration(
-                                    labelText: 'Reason',
-                                    border: const OutlineInputBorder(),
-                                    errorText:
-                                        submitted && reason.text.trim().isEmpty
-                                        ? 'Enter a reason.'
-                                        : null,
-                                  ),
-                                ),
-                                const SizedBox(height: 12),
-                                TextField(
-                                  controller: pin,
-                                  onChanged: (_) => set(() => pinError = null),
-                                  obscureText: true,
-                                  keyboardType: TextInputType.number,
-                                  decoration: InputDecoration(
-                                    labelText: 'Owner PIN',
-                                    border: const OutlineInputBorder(),
-                                    errorText:
-                                        pinError ??
-                                        (submitted && pin.text.trim().isEmpty
-                                            ? 'Enter the Owner PIN.'
-                                            : null),
-                                  ),
-                                ),
-                                if (error != null) Text(error!),
-                              ],
-                            ),
-                            actions: [
-                              TextButton(
-                                onPressed: saving
-                                    ? null
-                                    : () => Navigator.pop(x, false),
-                                child: const Text('Cancel'),
-                              ),
-                              FilledButton(
-                                style: FilledButton.styleFrom(
-                                  backgroundColor: Colors.red.shade700,
-                                ),
-                                onPressed: saving
-                                    ? null
-                                    : () async {
-                                        set(() => submitted = true);
-                                        if (reason.text.trim().isEmpty ||
-                                            pin.text.trim().isEmpty) {
-                                          return;
-                                        }
-                                        set(() => saving = true);
-                                        try {
-                                          final authorized =
-                                              await AuthService(reversals!.db)
-                                                  .verify(pin.text) ==
-                                              UserRole.owner;
-                                          if (!authorized) {
-                                            if (x.mounted) {
-                                              set(() {
-                                                saving = false;
-                                                pinError =
-                                                    'Incorrect Owner PIN.';
-                                              });
-                                            }
-                                            return;
-                                          }
-                                          await reversals!.reverseUtang(
-                                            transactionId,
-                                            reason.text,
-                                            ownerPinAuthorized: true,
-                                          );
-                                          if (x.mounted) Navigator.pop(x, true);
-                                        } catch (e) {
-                                          if (x.mounted) {
-                                            set(() {
-                                              saving = false;
-                                              error = e is ReversalException
-                                                  ? e.message
-                                                  : 'Could not cancel UTANG sale.';
-                                            });
-                                          }
-                                        }
-                                      },
-                                child: const Text('Confirm Cancellation'),
-                              ),
-                            ],
+                          onPressed: () => _cancel(
+                            context,
+                            isExistingBalance: isExistingBalance,
+                          ),
+                          child: Text(
+                            isExistingBalance ? 'Cancel entry' : 'Cancel sale',
                           ),
                         ),
-                      );
-                      if (done == true && context.mounted) {
-                        Navigator.pop(context);
-                      }
-                    },
-                    icon: const Icon(Icons.undo),
-                    label: const Text('Cancel UTANG Sale'),
+                      ],
+                      FilledButton(
+                        onPressed: () => Navigator.pop(context),
+                        child: const Text('Done'),
+                      ),
+                    ],
                   ),
                 ],
-              ],
+              ),
             ),
           );
         },
       ),
     ),
   );
+
+  Widget _transactionSummary(
+    BuildContext context,
+    Map<String, Object?> details,
+    DateTime occurredAt,
+    String note,
+    List<Map<String, Object?>> items, {
+    required bool isExistingBalance,
+  }) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final localizations = MaterialLocalizations.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    isExistingBalance ? 'Existing UTANG' : 'UTANG Sale',
+                    style: theme.textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    details['full_name']! as String,
+                    style: theme.textTheme.titleMedium,
+                  ),
+                  Text(
+                    '${localizations.formatMediumDate(occurredAt)} · ${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(occurredAt))}',
+                    style: TextStyle(color: colors.onSurfaceVariant),
+                  ),
+                ],
+              ),
+            ),
+            IconButton(
+              onPressed: () => Navigator.pop(context),
+              tooltip: 'Close',
+              icon: const Icon(Icons.close),
+            ),
+          ],
+        ),
+        if (!isExistingBalance && items.isNotEmpty) ...[
+          const SizedBox(height: 20),
+          Container(
+            decoration: BoxDecoration(
+              border: Border.all(color: colors.outlineVariant),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ColoredBox(
+                  color: colors.surfaceContainerLow,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    child: Text(
+                      'Products on UTANG',
+                      style: theme.textTheme.titleSmall,
+                    ),
+                  ),
+                ),
+                for (final (index, item) in items.indexed) ...[
+                  if (index > 0) const Divider(height: 1),
+                  Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                item['product_name_snapshot']! as String,
+                                style: theme.textTheme.titleSmall,
+                              ),
+                              Text(
+                                _snapshotSubtitle(item),
+                                style: theme.textTheme.bodySmall,
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            standardMoney(item['line_total_centavos']! as int),
+                            textAlign: TextAlign.right,
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: 20),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: colors.primaryContainer,
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: DefaultTextStyle.merge(
+              style: TextStyle(color: colors.onPrimaryContainer),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  OverflowBar(
+                    alignment: MainAxisAlignment.spaceBetween,
+                    spacing: 12,
+                    overflowSpacing: 4,
+                    children: [
+                      const Text(
+                        'Amount added',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      Text(
+                        standardMoney(details['total_centavos']! as int),
+                        style: theme.textTheme.headlineMedium?.copyWith(
+                          color: colors.onPrimaryContainer,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const Divider(height: 20),
+                  _balance('Previous balance', standardMoney(previousCentavos)),
+                  _balance(
+                    isExistingBalance
+                        ? 'Balance after entry'
+                        : 'Balance after sale',
+                    standardMoney(resultingCentavos),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (note.isNotEmpty) ...[
+          const SizedBox(height: 20),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: colors.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: colors.outlineVariant),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Note or reference',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    color: colors.onSurface,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(note),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Future<void> _cancel(
+    BuildContext context, {
+    required bool isExistingBalance,
+  }) async {
+    final reason = TextEditingController(), pin = TextEditingController();
+    String? error;
+    String? pinError;
+    var submitted = false, saving = false;
+    final done = await showDialog<bool>(
+      context: context,
+      builder: (x) => StatefulBuilder(
+        builder: (_, set) => AlertDialog(
+          title: Text(
+            isExistingBalance
+                ? 'Cancel existing UTANG entry?'
+                : 'Cancel UTANG Sale?',
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: reason,
+                onChanged: (_) => set(() {}),
+                decoration: InputDecoration(
+                  labelText: 'Reason',
+                  border: const OutlineInputBorder(),
+                  errorText: submitted && reason.text.trim().isEmpty
+                      ? 'Enter a reason.'
+                      : null,
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: pin,
+                onChanged: (_) => set(() => pinError = null),
+                obscureText: true,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(
+                  labelText: 'Owner PIN',
+                  border: const OutlineInputBorder(),
+                  errorText:
+                      pinError ??
+                      (submitted && pin.text.trim().isEmpty
+                          ? 'Enter the Owner PIN.'
+                          : null),
+                ),
+              ),
+              if (error != null) Text(error!),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(x, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: Colors.red.shade700,
+              ),
+              onPressed: saving
+                  ? null
+                  : () async {
+                      set(() => submitted = true);
+                      if (reason.text.trim().isEmpty ||
+                          pin.text.trim().isEmpty) {
+                        return;
+                      }
+                      set(() => saving = true);
+                      try {
+                        final authorized =
+                            await AuthService(reversals!.db).verify(pin.text) ==
+                            UserRole.owner;
+                        if (!authorized) {
+                          if (x.mounted) {
+                            set(() {
+                              saving = false;
+                              pinError = 'Incorrect Owner PIN.';
+                            });
+                          }
+                          return;
+                        }
+                        await reversals!.reverseUtang(
+                          transactionId,
+                          reason.text,
+                          ownerPinAuthorized: true,
+                        );
+                        if (x.mounted) {
+                          Navigator.pop(x, true);
+                        }
+                      } catch (e) {
+                        if (x.mounted) {
+                          set(() {
+                            saving = false;
+                            error = e is ReversalException
+                                ? e.message
+                                : (isExistingBalance
+                                      ? 'Could not cancel the existing UTANG entry.'
+                                      : 'Could not cancel UTANG sale.');
+                          });
+                        }
+                      }
+                    },
+              child: const Text('Confirm Cancellation'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (done == true && context.mounted) {
+      Navigator.pop(context);
+    }
+  }
 
   Future<void> _correct(
     BuildContext context,
@@ -1669,7 +1823,7 @@ class UtangDetailsDialog extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'ORIGINAL UTANG SALE — ${details['reference']}\n${details['full_name']} • ${standardMoney(details['total_centavos']! as int)}',
+                    'ORIGINAL UTANG SALE — ${displayRecordReference(details['reference']! as String)}\n${details['full_name']} • ${standardMoney(details['total_centavos']! as int)}',
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                   const Divider(),
@@ -1764,6 +1918,7 @@ class UtangDetailsDialog extends StatelessWidget {
                     controller: pin,
                     onChanged: (_) => set(() => pinError = null),
                     obscureText: true,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                     keyboardType: TextInputType.number,
                     decoration: InputDecoration(
                       labelText: 'Owner PIN',
@@ -1877,8 +2032,15 @@ class UtangDetailsDialog extends StatelessWidget {
     child: Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(label),
-        Text(value, style: const TextStyle(fontWeight: FontWeight.w700)),
+        Expanded(child: Text(label)),
+        const SizedBox(width: 8),
+        Flexible(
+          child: Text(
+            value,
+            textAlign: TextAlign.right,
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+        ),
       ],
     ),
   );

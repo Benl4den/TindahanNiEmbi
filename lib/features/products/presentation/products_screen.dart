@@ -7,7 +7,7 @@ import '../../../models/category.dart';
 import '../../../repositories/category_repository.dart';
 import '../../../repositories/product_repository.dart';
 import '../../../services/product_photo_service.dart';
-import '../../../services/feature_access_service.dart';
+import '../../../widgets/product_grid_delegate.dart';
 import 'product_card.dart';
 import 'product_form_screen.dart';
 import 'product_details_screen.dart';
@@ -21,12 +21,10 @@ class ProductsScreen extends StatefulWidget {
     required this.repository,
     required this.categoryRepository,
     required this.photoService,
-    this.access,
   });
   final ProductRepository repository;
   final CategoryRepository categoryRepository;
   final ProductPhotoService photoService;
-  final FeatureAccessService? access;
   @override
   State<ProductsScreen> createState() => _ProductsScreenState();
 }
@@ -392,121 +390,128 @@ class _ProductsScreenState extends State<ProductsScreen> {
       actions: const [HelpButton(topic: HelpTopicId.products)],
     ),
     body: SafeArea(
-      child: Column(
-        children: [
-          Padding(
-            padding: EdgeInsets.all(
-              MediaQuery.sizeOf(context).width < 600 ? 16 : 20,
-            ),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final search = TextField(
-                  controller: _search,
-                  textInputAction: TextInputAction.search,
-                  decoration: InputDecoration(
-                    hintText: AppStrings.searchProducts,
-                    prefixIcon: const Icon(Icons.search),
-                    suffixIcon: _search.text.isEmpty
-                        ? null
-                        : IconButton(
-                            tooltip: 'Clear search',
-                            onPressed: _clearSearch,
-                            icon: const Icon(Icons.close),
-                          ),
-                  ),
-                  onChanged: _searchNow,
-                );
-                final archive = ToggleButtons(
-                  isSelected: [
-                    archiveFilter == 'ACTIVE',
-                    archiveFilter == 'ARCHIVED',
-                  ],
-                  onPressed: (index) =>
-                      _setArchiveFilter(index == 0 ? 'ACTIVE' : 'ARCHIVED'),
-                  borderRadius: BorderRadius.circular(10),
-                  constraints: const BoxConstraints(minHeight: 48),
-                  children: [
-                    Padding(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: constraints.maxWidth < 320 ? 8 : 12,
-                      ),
-                      child: const Text('Active'),
+      child: CustomScrollView(
+        slivers: [
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.all(
+                MediaQuery.sizeOf(context).width < 600 ? 16 : 20,
+              ),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final search = TextField(
+                    controller: _search,
+                    textInputAction: TextInputAction.search,
+                    decoration: InputDecoration(
+                      hintText: AppStrings.searchProducts,
+                      prefixIcon: const Icon(Icons.search),
+                      suffixIcon: _search.text.isEmpty
+                          ? null
+                          : IconButton(
+                              tooltip: 'Clear search',
+                              onPressed: _clearSearch,
+                              icon: const Icon(Icons.close),
+                            ),
                     ),
-                    Padding(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: constraints.maxWidth < 320 ? 8 : 12,
-                      ),
-                      child: const Text('Archived'),
-                    ),
-                  ],
-                );
-                final filters = OutlinedButton.icon(
-                  onPressed: _filterSort,
-                  icon: const Icon(Icons.tune),
-                  label: Text(
-                    'Filter & Sort${_activeFilters == 0 ? '' : ' ($_activeFilters)'}',
-                  ),
-                );
-                if (constraints.maxWidth < 650) {
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    onChanged: _searchNow,
+                  );
+                  final archive = ToggleButtons(
+                    isSelected: [
+                      archiveFilter == 'ACTIVE',
+                      archiveFilter == 'ARCHIVED',
+                    ],
+                    onPressed: (index) =>
+                        _setArchiveFilter(index == 0 ? 'ACTIVE' : 'ARCHIVED'),
+                    borderRadius: BorderRadius.circular(10),
+                    constraints: const BoxConstraints(minHeight: 48),
                     children: [
-                      search,
-                      const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 10,
-                        runSpacing: 8,
-                        children: [archive, filters],
+                      Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: constraints.maxWidth < 320 ? 8 : 12,
+                        ),
+                        child: const Text('Active'),
+                      ),
+                      Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: constraints.maxWidth < 320 ? 8 : 12,
+                        ),
+                        child: const Text('Archived'),
                       ),
                     ],
                   );
-                }
-                return Row(
-                  children: [
-                    Expanded(child: search),
-                    const SizedBox(width: 10),
-                    archive,
-                    const SizedBox(width: 10),
-                    filters,
-                  ],
-                );
-              },
+                  final filters = OutlinedButton.icon(
+                    onPressed: _filterSort,
+                    icon: const Icon(Icons.tune),
+                    label: Text(
+                      'Filter & Sort${_activeFilters == 0 ? '' : ' ($_activeFilters)'}',
+                    ),
+                  );
+                  if (constraints.maxWidth <
+                      650 * MediaQuery.textScalerOf(context).scale(14) / 14) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        search,
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 10,
+                          runSpacing: 8,
+                          children: [archive, filters],
+                        ),
+                      ],
+                    );
+                  }
+                  return Row(
+                    children: [
+                      Expanded(child: search),
+                      const SizedBox(width: 10),
+                      archive,
+                      const SizedBox(width: 10),
+                      filters,
+                    ],
+                  );
+                },
+              ),
             ),
           ),
-          Expanded(
-            child: FutureBuilder<List<Product>>(
-              key: ValueKey('$archiveFilter|$categoryId|$groupCode'),
-              future: _products,
-              builder: (context, snapshot) {
-                if (snapshot.connectionState != ConnectionState.done) {
-                  return const AppLoadingView(label: 'Loading products…');
-                }
-                if (snapshot.hasError) {
-                  return AppStateView.error(
+          FutureBuilder<List<Product>>(
+            key: ValueKey('$archiveFilter|$categoryId|$groupCode'),
+            future: _products,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState != ConnectionState.done) {
+                return const SliverFillRemaining(
+                  child: AppLoadingView(label: 'Loading products…'),
+                );
+              }
+              if (snapshot.hasError) {
+                return SliverFillRemaining(
+                  child: AppStateView.error(
                     title: 'Could not load products',
                     message: 'Your inventory records were not changed.',
                     actionLabel: 'Try Again',
                     onAction: () => setState(_reload),
-                  );
-                }
-                final query = _search.text.trim().toLowerCase();
-                final products = _visibleProducts(
-                  snapshot.data ?? const <Product>[],
+                  ),
                 );
-                products.sort(
-                  (a, b) => switch (sort) {
-                    'Lowest Stock' => a.currentQuantity.compareTo(
-                      b.currentQuantity,
-                    ),
-                    'Highest Stock' => b.currentQuantity.compareTo(
-                      a.currentQuantity,
-                    ),
-                    'Recently Updated' => b.updatedAt.compareTo(a.updatedAt),
-                    _ => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
-                  },
-                );
-                if (products.isEmpty) {
-                  return AppStateView.empty(
+              }
+              final query = _search.text.trim().toLowerCase();
+              final products = _visibleProducts(
+                snapshot.data ?? const <Product>[],
+              );
+              products.sort(
+                (a, b) => switch (sort) {
+                  'Lowest Stock' => a.currentQuantity.compareTo(
+                    b.currentQuantity,
+                  ),
+                  'Highest Stock' => b.currentQuantity.compareTo(
+                    a.currentQuantity,
+                  ),
+                  'Recently Updated' => b.updatedAt.compareTo(a.updatedAt),
+                  _ => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+                },
+              );
+              if (products.isEmpty) {
+                return SliverFillRemaining(
+                  child: AppStateView.empty(
                     title: query.isEmpty
                         ? AppStrings.noProducts
                         : 'No matching products',
@@ -517,25 +522,23 @@ class _ProductsScreenState extends State<ProductsScreen> {
                         ? AppStrings.addProduct
                         : 'Clear Search',
                     onAction: query.isEmpty ? _form : _clearSearch,
-                  );
-                }
-                final width = MediaQuery.sizeOf(context).width;
-                return GridView.builder(
-                  padding: EdgeInsets.fromLTRB(
-                    width < 600 ? 16 : 20,
-                    0,
-                    width < 600 ? 16 : 20,
-                    100,
                   ),
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: width >= 1000
-                        ? 4
-                        : width >= 650
-                        ? 3
-                        : 1,
-                    crossAxisSpacing: 16,
-                    mainAxisSpacing: 16,
-                    mainAxisExtent: 430,
+                );
+              }
+              final width = MediaQuery.sizeOf(context).width;
+              return SliverPadding(
+                padding: EdgeInsets.fromLTRB(
+                  width < 600 ? 16 : 20,
+                  0,
+                  width < 600 ? 16 : 20,
+                  100,
+                ),
+                sliver: SliverGrid.builder(
+                  gridDelegate: ProductGridDelegate(
+                    context: context,
+                    minTileWidth: 230,
+                    tileHeight: 430,
+                    spacing: 16,
                   ),
                   itemCount: products.length,
                   itemBuilder: (_, index) => ProductCard(
@@ -550,9 +553,9 @@ class _ProductsScreenState extends State<ProductsScreen> {
                     onArchive: () => _archive(products[index]),
                     onRestore: () => _restore(products[index]),
                   ),
-                );
-              },
-            ),
+                ),
+              );
+            },
           ),
         ],
       ),
@@ -584,8 +587,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
       (archiveFilter == 'ACTIVE' ? 0 : 1);
 
   Future<void> _details(Product product) async {
-    if (widget.repository is! SqliteProductRepository ||
-        widget.access == null) {
+    if (widget.repository is! SqliteProductRepository) {
       return;
     }
     final edit = await showDialog<bool>(
@@ -594,7 +596,6 @@ class _ProductsScreenState extends State<ProductsScreen> {
         final details = ProductDetailsScreen(
           product: product,
           repository: widget.repository as SqliteProductRepository,
-          access: widget.access!,
           categoryName: categories
               .where((category) => category.id == product.categoryId)
               .map((category) => category.name)

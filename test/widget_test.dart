@@ -12,31 +12,15 @@ import 'package:tindahan_ni_embi/features/reports/presentation/reports_screen.da
 import 'package:tindahan_ni_embi/repositories/reports_repository.dart';
 import 'package:tindahan_ni_embi/repositories/payment_accounting_repository.dart';
 import 'package:tindahan_ni_embi/repositories/gcash_service_repository.dart';
-import 'package:tindahan_ni_embi/services/feature_access_service.dart';
 import 'package:tindahan_ni_embi/models/payment_method.dart';
 import 'package:tindahan_ni_embi/models/customer.dart';
 import 'package:tindahan_ni_embi/repositories/customer_repository.dart';
 import 'package:tindahan_ni_embi/repositories/operations_repository.dart';
 import 'package:tindahan_ni_embi/repositories/utang_repository.dart';
 
-class _MutablePlanSource extends AppPlanSource {
-  AppPlan _plan = AppPlan.free;
-
-  @override
-  AppPlan get plan => _plan;
-
-  @override
-  Future<AppPlan> load() async => _plan;
-
-  void update(AppPlan plan) {
-    _plan = plan;
-    notifyListeners();
-  }
-}
-
 void main() {
   sqfliteFfiInit();
-  testWidgets('Free locks service analytics but keeps full Daily Closing', (
+  testWidgets('wallet analytics and Daily Closing include GCash and Maya', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1280, 800);
@@ -48,12 +32,8 @@ void main() {
       databasePath: inMemoryDatabasePath,
     );
     addTearDown(app.close);
-    final source = _MutablePlanSource();
-    final controller = AppPlanController(source);
-    addTearDown(controller.dispose);
     final db = await tester.runAsync(() async {
       final database = await app.database;
-      source.update(AppPlan.pro);
       for (final method in [PaymentMethod.gcash, PaymentMethod.maya]) {
         await PaymentAccountingRepository(
           database,
@@ -72,15 +52,10 @@ void main() {
       }
       return database;
     });
-    final access = FeatureAccessService(db!, planController: controller);
-    expect(access.allowsCurrent(ProFeature.gcashServices), isTrue);
-    expect(access.allowsCurrent(ProFeature.mayaServices), isTrue);
+    if (db == null) throw StateError('Test database unavailable');
     final before = await tester.runAsync(
       () => OperationsRepository(db).daily(DateTime.now()),
     );
-    source.update(AppPlan.free);
-    expect(access.allowsCurrent(ProFeature.gcashServices), isFalse);
-    expect(access.allowsCurrent(ProFeature.mayaServices), isFalse);
     final after = await tester.runAsync(
       () => OperationsRepository(db).daily(DateTime.now()),
     );
@@ -91,12 +66,10 @@ void main() {
     expect(after.totalEarnings, 1000);
     expect(after.gcashEndingBalance, 113400);
     expect(after.mayaEndingBalance, 557800);
-    source.update(AppPlan.pro);
     final restored = await tester.runAsync(
       () => OperationsRepository(db).daily(DateTime.now()),
     );
     expect(restored!.toJson(), before.toJson());
-    source.update(AppPlan.free);
     final serviceRows = await tester.runAsync(
       () async => [
         await db.query('gcash_service_transactions'),
@@ -109,30 +82,21 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.light,
-          home: DashboardScreen(
-            database: db,
-            navigate: (_) {},
-            walletServicesAllowed: false,
-          ),
+          home: DashboardScreen(database: db, navigate: (_) {}),
         ),
       );
       await Future<void>.delayed(const Duration(milliseconds: 150));
     });
     await tester.pumpAndSettle();
-    expect(find.text('Current GCash Balance'), findsNothing);
-    expect(find.text('Current Maya Balance'), findsNothing);
-    expect(find.text('₱1,234.00'), findsNothing);
-    expect(find.text('₱5,678.00'), findsNothing);
+    expect(find.text('Current GCash Balance'), findsOneWidget);
+    expect(find.text('Current Maya Balance'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
           body: SingleChildScrollView(
-            child: DailyClosingOverview(
-              summary: after,
-              walletServicesAllowed: false,
-            ),
+            child: DailyClosingOverview(summary: after),
           ),
         ),
       ),
@@ -142,32 +106,44 @@ void main() {
     expect(find.text('GCash Wallet'), findsOneWidget);
     expect(find.text('Maya Wallet'), findsOneWidget);
     expect(find.text('E-Wallet Fees Earned'), findsOneWidget);
-    expect(find.text('E-Wallet Services — Cash Received'), findsOneWidget);
+    expect(find.text('GCash Services — Cash Received'), findsOneWidget);
+    expect(find.text('Maya Services — Cash Received'), findsOneWidget);
     expect(find.text('₱210.00'), findsWidgets);
     expect(find.text('₱10.00'), findsWidgets);
-    expect(find.textContaining('Partial Free view'), findsNothing);
     expect(tester.takeException(), isNull);
 
     await tester.runAsync(() async {
       await tester.pumpWidget(
-        MaterialApp(
-          home: ReportsScreen(
-            repository: ReportsRepository(db),
-            walletServicesAllowed: false,
-          ),
-        ),
+        MaterialApp(home: ReportsScreen(repository: ReportsRepository(db))),
       );
       await Future<void>.delayed(const Duration(milliseconds: 150));
     });
     await tester.pump();
     await tester.tap(find.text('Sales').last);
+    for (var frame = 0; frame < 10; frame++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
     await tester.runAsync(() async {
-      await Future<void>.delayed(const Duration(milliseconds: 150));
+      await Future<void>.delayed(const Duration(milliseconds: 300));
     });
     await tester.pump();
-    expect(find.text('GCash Services • All Time'), findsNothing);
-    expect(find.text('Maya Services • All Time'), findsNothing);
+    await tester.scrollUntilVisible(
+      find.text('GCash Services • All Time'),
+      250,
+      scrollable: find.byType(Scrollable).hitTestable().last,
+    );
+    expect(find.text('GCash Services • All Time'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Maya Services • All Time'),
+      250,
+      scrollable: find.byType(Scrollable).hitTestable().last,
+    );
+    expect(find.text('Maya Services • All Time'), findsOneWidget);
     expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.runAsync(
+      () async => Future<void>.delayed(const Duration(milliseconds: 200)),
+    );
   });
   testWidgets(
     'dashboard preserves product names when labeling brand activity',

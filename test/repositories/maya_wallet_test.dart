@@ -5,6 +5,7 @@ import 'package:tindahan_ni_embi/models/payment_method.dart';
 import 'package:tindahan_ni_embi/repositories/gcash_service_repository.dart';
 import 'package:tindahan_ni_embi/repositories/operations_repository.dart';
 import 'package:tindahan_ni_embi/repositories/payment_accounting_repository.dart';
+import 'package:tindahan_ni_embi/services/data_integrity_service.dart';
 
 void main() {
   sqfliteFfiInit();
@@ -60,6 +61,7 @@ void main() {
       expect(closing.mayaServiceFeeIncome, 500);
       expect(closing.cashDifference, 10500);
       expect((await gcash.summary()).balance, 0);
+      expect((await DataIntegrityService(db).check()).healthy, isTrue);
     },
   );
 }

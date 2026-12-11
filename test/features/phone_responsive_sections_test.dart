@@ -21,28 +21,8 @@ import 'package:tindahan_ni_embi/repositories/payment_accounting_repository.dart
 import 'package:tindahan_ni_embi/repositories/reports_repository.dart';
 import 'package:tindahan_ni_embi/repositories/supplier_contacts_repository.dart';
 import 'package:tindahan_ni_embi/services/auth_service.dart';
-import 'package:tindahan_ni_embi/services/feature_access_service.dart';
 import 'package:tindahan_ni_embi/models/payment_method.dart';
 import 'package:tindahan_ni_embi/models/product.dart';
-
-class _FreePlanSource extends AppPlanSource {
-  @override
-  AppPlan get plan => AppPlan.free;
-  @override
-  Future<AppPlan> load() async => AppPlan.free;
-}
-
-class _SwitchablePlanSource extends AppPlanSource {
-  AppPlan current = AppPlan.free;
-  @override
-  AppPlan get plan => current;
-  @override
-  Future<AppPlan> load() async => current;
-  void change(AppPlan value) {
-    current = value;
-    notifyListeners();
-  }
-}
 
 class _WalletLayoutRepository extends PaymentAccountingRepository {
   _WalletLayoutRepository(super.db, PaymentMethod provider)
@@ -86,10 +66,6 @@ void main() {
       final expenses = ExpenseRepository(db);
       final inventory = InventoryRepository(db);
       final operations = OperationsRepository(db);
-      final access = FeatureAccessService(
-        db,
-        planController: AppPlanController(_FreePlanSource()),
-      );
       final activityLogs = ActivityLogRepository(db);
       await tester.runAsync(
         () => activityLogs.add(
@@ -103,7 +79,7 @@ void main() {
 
       final screens = <String, Widget>{
         'Activity Log': ActivityLogsScreen(repository: activityLogs),
-        'Inventory': InventoryScreen(repository: inventory, access: access),
+        'Inventory': InventoryScreen(repository: inventory),
         'Restock': RestockScreen(
           operations: operations,
           inventory: inventory,
@@ -117,13 +93,26 @@ void main() {
         ),
       };
       for (final entry in screens.entries) {
-        for (final width in [280.0, 320.0, 390.0]) {
+        for (final width in [
+          280.0,
+          320.0,
+          390.0,
+          if (entry.key == 'Restock') 1200.0,
+        ]) {
           tester.view.physicalSize = Size(width, 640);
           await tester.pumpWidget(MaterialApp(home: entry.value));
           await tester.runAsync(
             () async => Future<void>.delayed(const Duration(milliseconds: 100)),
           );
           await tester.pumpAndSettle();
+          if (entry.key == 'Restock') {
+            final all = find.widgetWithText(ChoiceChip, 'All');
+            expect(tester.widget<ChoiceChip>(all).selected, isTrue);
+            expect(
+              find.widgetWithText(ChoiceChip, 'Needs Restock'),
+              findsNothing,
+            );
+          }
           expect(
             tester.takeException(),
             isNull,
@@ -194,15 +183,7 @@ void main() {
     addTearDown(app.close);
     final db = (await tester.runAsync(() => app.database))!;
     await tester.pumpWidget(
-      MaterialApp(
-        home: InventoryScreen(
-          repository: InventoryRepository(db),
-          access: FeatureAccessService(
-            db,
-            planController: AppPlanController(_FreePlanSource()),
-          ),
-        ),
-      ),
+      MaterialApp(home: InventoryScreen(repository: InventoryRepository(db))),
     );
     await tester.runAsync(
       () async => Future<void>.delayed(const Duration(milliseconds: 100)),
@@ -247,10 +228,6 @@ void main() {
       MaterialApp(
         home: InventoryScreen(
           repository: InventoryRepository(db, actorRole: 'OWNER'),
-          access: FeatureAccessService(
-            db,
-            planController: AppPlanController(_FreePlanSource()),
-          ),
         ),
       ),
     );
@@ -278,9 +255,7 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('GCash and Maya Free/Pro dashboards fit compact widths', (
-    tester,
-  ) async {
+  testWidgets('GCash and Maya dashboards fit compact widths', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(280, 640);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -292,8 +267,6 @@ void main() {
     );
     addTearDown(app.close);
     final db = (await tester.runAsync(() => app.database))!;
-    final source = _SwitchablePlanSource();
-    final controller = AppPlanController(source);
     for (final provider in [PaymentMethod.gcash, PaymentMethod.maya]) {
       final wallet = provider == PaymentMethod.gcash ? 'GCash' : 'Maya';
       await tester.pumpWidget(
@@ -302,28 +275,20 @@ void main() {
             repository: _WalletLayoutRepository(db, provider),
             services: _WalletLayoutServices(db, provider),
             auth: AuthService(db),
-            access: FeatureAccessService(db, planController: controller),
           ),
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('PRO FEATURE'), findsOneWidget);
       expect(tester.takeException(), isNull);
-      source.change(AppPlan.pro);
       await tester.runAsync(
         () async => Future<void>.delayed(const Duration(milliseconds: 100)),
       );
       await tester.pumpAndSettle();
       expect(find.text('$wallet Services'), findsWidgets);
-      expect(find.text('PRO FEATURE'), findsNothing);
       for (final width in [280.0, 320.0, 390.0]) {
         tester.view.physicalSize = Size(width, 640);
         await tester.pumpAndSettle();
-        expect(
-          tester.takeException(),
-          isNull,
-          reason: '$wallet Pro at ${width}dp',
-        );
+        expect(tester.takeException(), isNull, reason: '$wallet at ${width}dp');
       }
       tester.view.physicalSize = const Size(280, 640);
       await tester.pumpAndSettle();
@@ -351,7 +316,6 @@ void main() {
       tester.view.resetViewInsets();
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
-      source.change(AppPlan.free);
       await tester.pumpAndSettle();
     }
     await tester.pumpWidget(const SizedBox.shrink());

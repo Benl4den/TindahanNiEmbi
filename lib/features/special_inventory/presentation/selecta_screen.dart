@@ -11,8 +11,6 @@ import '../../../repositories/product_unit_repository.dart';
 import '../../inventory/presentation/package_stock_in_dialog.dart';
 import '../../../repositories/special_inventory_repository.dart';
 import '../../../services/product_photo_service.dart';
-import '../../../services/feature_access_service.dart';
-import '../../../widgets/feature_access_builder.dart';
 import '../../../widgets/app_state_view.dart';
 import '../../../widgets/app_search_field.dart';
 import '../../../widgets/status_badge.dart';
@@ -28,7 +26,6 @@ class SelectaScreen extends StatefulWidget {
     required this.categories,
     required this.photoService,
     required this.analytics,
-    required this.access,
     this.groupCode = 'SELECTA',
     this.groupName = 'Selecta',
     this.lockFrozenCategory = true,
@@ -39,7 +36,6 @@ class SelectaScreen extends StatefulWidget {
   final CategoryRepository categories;
   final ProductPhotoService photoService;
   final BrandAnalyticsRepository analytics;
-  final FeatureAccessService access;
   final String groupCode, groupName;
   final bool lockFrozenCategory;
   @override
@@ -633,12 +629,8 @@ class _SelectaScreenState extends State<SelectaScreen> {
     ),
   );
 
-  Widget _performancePanels(List<Product> products) => FeatureAccessBuilder(
-    access: widget.access,
-    feature: ProFeature.managedBrandAnalytics,
-    builder: (_, allowed) {
-      if (!allowed) return const SizedBox.shrink();
-      return FutureBuilder<
+  Widget _performancePanels(List<Product> products) =>
+      FutureBuilder<
         ({
           Map<String, Object?> selected,
           Map<String, Object?> month,
@@ -759,8 +751,6 @@ class _SelectaScreenState extends State<SelectaScreen> {
           );
         },
       );
-    },
-  );
 
   Future<void> _remove(Product product) async {
     final yes = await showDialog<bool>(

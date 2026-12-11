@@ -15,16 +15,7 @@ import 'package:tindahan_ni_embi/repositories/utang_repository.dart';
 import 'package:tindahan_ni_embi/repositories/transaction_history_repository.dart';
 import 'package:tindahan_ni_embi/repositories/operations_repository.dart';
 import 'package:tindahan_ni_embi/models/payment_method.dart';
-import 'package:tindahan_ni_embi/services/feature_access_service.dart';
 import 'package:tindahan_ni_embi/repositories/payment_repository.dart';
-
-class _FreePlanSource extends AppPlanSource {
-  @override
-  AppPlan get plan => AppPlan.free;
-
-  @override
-  Future<AppPlan> load() async => AppPlan.free;
-}
 
 void main() {
   sqfliteFfiInit();
@@ -52,14 +43,8 @@ void main() {
   });
   tearDown(() => app.close());
   test(
-    'Free plan still accepts GCash and Maya for sales and UTANG payments',
+    'GCash and Maya remain available for sales and UTANG payments',
     () async {
-      final access = FeatureAccessService(
-        db,
-        planController: AppPlanController(_FreePlanSource()),
-      );
-      expect(await access.allows(ProFeature.gcashServices), isFalse);
-      expect(await access.allows(ProFeature.mayaServices), isFalse);
       final sales = CashSaleRepository(db);
       await sales.save(
         [UtangItemDraft(productId: p.id, quantity: 1)],
@@ -140,14 +125,11 @@ void main() {
         'created_at': stamp,
       });
       final history = TransactionHistoryRepository(db);
-      final proEntries = await history.recent();
-      expect(proEntries.any((x) => x.type == 'GCASH_SERVICE'), isTrue);
-      expect(proEntries.any((x) => x.type == 'MAYA_SERVICE'), isTrue);
-      final freeEntries = await history.recent(includeWalletServices: false);
-      expect(freeEntries.where((x) => x.type == 'CASH'), hasLength(3));
-      expect(freeEntries.where((x) => x.type == 'PAYMENT'), hasLength(2));
-      expect(freeEntries.any((x) => x.type == 'GCASH_SERVICE'), isFalse);
-      expect(freeEntries.any((x) => x.type == 'MAYA_SERVICE'), isFalse);
+      final entries = await history.recent();
+      expect(entries.where((x) => x.type == 'CASH'), hasLength(3));
+      expect(entries.where((x) => x.type == 'PAYMENT'), hasLength(2));
+      expect(entries.any((x) => x.type == 'GCASH_SERVICE'), isTrue);
+      expect(entries.any((x) => x.type == 'MAYA_SERVICE'), isTrue);
     },
   );
   test('completed sale clears draft in the same transaction', () async {
@@ -199,6 +181,33 @@ void main() {
       final entries = await TransactionHistoryRepository(db).recent();
       expect(entries, hasLength(1));
       expect(entries.single.actor, 'Owner');
+    },
+  );
+  test(
+    'today sales totals match sale history when a customer has existing UTANG',
+    () async {
+      final customer = await SqliteCustomerRepository(db)
+          .create(const CustomerDraft(fullName: 'Test customer'));
+      final utang = UtangRepository(db);
+      await utang.addExistingBalance(
+        customerId: customer.id,
+        amountCentavos: 80000,
+      );
+      await utang.save(
+        UtangDraft(
+          customerId: customer.id,
+          items: [UtangItemDraft(productId: p.id, quantity: 1)],
+        ),
+      );
+
+      final sales = CashSaleRepository(db);
+      final history = await sales.history();
+      expect(history, hasLength(1));
+      expect(history.single.isUtang, isTrue);
+      expect(await sales.dailySummary(), (
+        total: history.single.totalCentavos,
+        count: 1,
+      ));
     },
   );
   test(

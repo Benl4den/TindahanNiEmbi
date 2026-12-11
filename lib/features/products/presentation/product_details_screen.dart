@@ -5,8 +5,6 @@ import '../../../core/formatters/number_format.dart';
 import '../../../models/product.dart';
 import '../../../repositories/product_insights_repository.dart';
 import '../../../repositories/product_repository.dart';
-import '../../../services/feature_access_service.dart';
-import '../../../widgets/feature_access_builder.dart';
 import '../../../widgets/product_image.dart';
 
 class ProductDetailsScreen extends StatefulWidget {
@@ -14,14 +12,12 @@ class ProductDetailsScreen extends StatefulWidget {
     super.key,
     required this.product,
     required this.repository,
-    required this.access,
     required this.onEdit,
     this.categoryName,
   });
 
   final Product product;
   final SqliteProductRepository repository;
-  final FeatureAccessService access;
   final VoidCallback onEdit;
   final String? categoryName;
 
@@ -39,6 +35,8 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
   void initState() {
     super.initState();
     sellingOption = widget.repository.defaultSellingOption(widget.product);
+    purchasing = widget.repository.purchasingSummary(widget.product);
+    insights = widget.repository.insights.load(widget.product, range);
   }
 
   @override
@@ -55,44 +53,30 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
         const SizedBox(width: 8),
       ],
     ),
-    body: FeatureAccessBuilder(
-      access: widget.access,
-      feature: ProFeature.productInsights,
-      builder: (context, pro) {
-        if (pro) {
-          purchasing ??= widget.repository.purchasingSummary(widget.product);
-          insights ??= widget.repository.insights.load(widget.product, range);
-        } else {
-          // Free never requests Pro summaries. Re-entering Pro reloads them.
-          purchasing = null;
-          insights = null;
-        }
-        return Column(
-          children: [
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(22, 16, 22, 18),
-                children: [
-                  _identity(context),
-                  const SizedBox(height: 16),
-                  const Divider(),
-                  const SizedBox(height: 8),
-                  FutureBuilder<({String name, int baseQuantity})>(
-                    future: sellingOption,
-                    builder: (context, snapshot) =>
-                        _pricing(context, pro, snapshot.data),
-                  ),
-                  const SizedBox(height: 16),
-                  const Divider(),
-                  const SizedBox(height: 12),
-                  pro ? _businessInsights(context) : _lockedInsights(context),
-                ],
+    body: Column(
+      children: [
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(22, 16, 22, 18),
+            children: [
+              _identity(context),
+              const SizedBox(height: 16),
+              const Divider(),
+              const SizedBox(height: 8),
+              FutureBuilder<({String name, int baseQuantity})>(
+                future: sellingOption,
+                builder: (context, snapshot) =>
+                    _pricing(context, snapshot.data),
               ),
-            ),
-            _footer(context),
-          ],
-        );
-      },
+              const SizedBox(height: 16),
+              const Divider(),
+              const SizedBox(height: 12),
+              _businessInsights(context),
+            ],
+          ),
+        ),
+        _footer(context),
+      ],
     ),
   );
 
@@ -177,7 +161,6 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
 
   Widget _pricing(
     BuildContext context,
-    bool pro,
     ({String name, int baseQuantity})? option,
   ) {
     final p = widget.product;
@@ -193,26 +176,25 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
         'Current Stock',
         productQuantityText(p, p.currentQuantity),
       ),
-      if (pro)
-        FutureBuilder<ProductPurchasingSummary>(
-          future: purchasing,
-          builder: (context, snapshot) => _metric(
-            context,
-            Icons.payments_outlined,
-            'Current Stock Cost',
-            snapshot.hasError
-                ? 'Unavailable'
-                : !snapshot.hasData
-                ? 'Loading…'
-                : !snapshot.data!.isOwned
-                ? 'Supplier-owned'
-                : standardMoney(snapshot.data!.currentStockCostCentavos),
-            detail:
-                snapshot.hasData && snapshot.data!.hasIncompletePurchaseHistory
-                ? 'Estimated cost'
-                : null,
-          ),
+      FutureBuilder<ProductPurchasingSummary>(
+        future: purchasing,
+        builder: (context, snapshot) => _metric(
+          context,
+          Icons.payments_outlined,
+          'Current Stock Cost',
+          snapshot.hasError
+              ? 'Unavailable'
+              : !snapshot.hasData
+              ? 'Loading…'
+              : !snapshot.data!.isOwned
+              ? 'Supplier-owned'
+              : standardMoney(snapshot.data!.currentStockCostCentavos),
+          detail:
+              snapshot.hasData && snapshot.data!.hasIncompletePurchaseHistory
+              ? 'Estimated cost'
+              : null,
         ),
+      ),
       _metric(
         context,
         Icons.sell_outlined,
@@ -225,34 +207,32 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
         'Selling Price',
         '${standardMoney(p.sellingPriceCentavos)} / $sellingUnit',
       ),
-      if (pro)
-        _metric(
-          context,
-          Icons.bar_chart_outlined,
-          'Potential Sales Value',
-          potential == null ? 'Loading…' : standardMoney(potential),
-          info: 'Current stock valued at the default selling price. Not actual sales.',
-        ),
-      if (pro)
-        FutureBuilder<ProductPurchasingSummary>(
-          future: purchasing,
-          builder: (context, snapshot) {
-            final summary = snapshot.data;
-            return _metric(
-              context,
-              Icons.trending_up,
-              'Potential Gross Profit',
-              snapshot.hasError
-                  ? 'Unavailable'
-                  : potential == null || summary == null
-                  ? 'Loading…'
-                  : !summary.isOwned
-                  ? 'Not applicable'
-                  : standardMoney(potential - summary.currentStockCostCentavos),
-              info: 'Potential sales value minus current owned stock cost; not profit already earned.',
-            );
-          },
-        ),
+      _metric(
+        context,
+        Icons.bar_chart_outlined,
+        'Potential Sales Value',
+        potential == null ? 'Loading…' : standardMoney(potential),
+        info: 'Current stock valued at the default selling price. Not actual sales.',
+      ),
+      FutureBuilder<ProductPurchasingSummary>(
+        future: purchasing,
+        builder: (context, snapshot) {
+          final summary = snapshot.data;
+          return _metric(
+            context,
+            Icons.trending_up,
+            'Potential Gross Profit',
+            snapshot.hasError
+                ? 'Unavailable'
+                : potential == null || summary == null
+                ? 'Loading…'
+                : !summary.isOwned
+                ? 'Not applicable'
+                : standardMoney(potential - summary.currentStockCostCentavos),
+            info: 'Potential sales value minus current owned stock cost; not profit already earned.',
+          );
+        },
+      ),
       _metric(
         context,
         Icons.notifications_none,
@@ -270,116 +250,8 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
           'Key information to manage this product.',
         ),
         const SizedBox(height: 10),
-        _grid(tiles, columns: pro ? 3 : 2, height: 76),
+        _grid(tiles, columns: 3, height: 76),
       ],
-    );
-  }
-
-  Widget _lockedInsights(BuildContext context) {
-    const gold = Color(0xFFFFD777);
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: _panel(context),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Wrap(
-            spacing: 9,
-            runSpacing: 7,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              const Icon(Icons.lock_outline, color: gold, size: 29),
-              Text(
-                'Business Insights',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(
-                  border: Border.all(color: gold),
-                  borderRadius: BorderRadius.circular(5),
-                ),
-                child: const Text(
-                  'PRO',
-                  style: TextStyle(color: gold, fontWeight: FontWeight.bold),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          const Text('See how this product is performing.'),
-          const Text(
-            'Get sales trends, profit history, stock forecasts, and more with Pro.',
-          ),
-          const SizedBox(height: 14),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final icon = Container(
-                width: 68,
-                height: 72,
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0B634A).withValues(alpha: 0.25),
-                  borderRadius: BorderRadius.circular(11),
-                ),
-                child: const Icon(
-                  Icons.analytics_outlined,
-                  color: Color(0xFF63D3A4),
-                  size: 40,
-                ),
-              );
-              final grid = _grid(
-                [
-                  _lockedTile(context, 'Total Sold'),
-                  _lockedTile(context, 'Total Sales'),
-                  _lockedTile(context, 'Gross Profit'),
-                ],
-                columns: 3,
-                height: 62,
-              );
-              if (constraints.maxWidth < 520) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Align(alignment: Alignment.centerLeft, child: icon),
-                    const SizedBox(height: 10),
-                    grid,
-                  ],
-                );
-              }
-              return Row(
-                children: [
-                  icon,
-                  const SizedBox(width: 10),
-                  Expanded(child: grid),
-                ],
-              );
-            },
-          ),
-          const SizedBox(height: 14),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              onPressed: () => showDialog<void>(
-                context: context,
-                builder: (dialog) => AlertDialog(
-                  title: const Text('Pro is coming later'),
-                  content: const Text(
-                    'Subscriptions are not available yet. Your products and records remain available in the Free plan.',
-                  ),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(dialog),
-                      child: const Text('OK'),
-                    ),
-                  ],
-                ),
-              ),
-              icon: const Icon(Icons.workspace_premium_outlined),
-              label: const Text('Upgrade to Pro'),
-            ),
-          ),
-        ],
-      ),
     );
   }
 
@@ -666,30 +538,6 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                 ),
             ],
           ),
-        ),
-      ],
-    ),
-  );
-
-  Widget _lockedTile(BuildContext context, String label) => Container(
-    padding: const EdgeInsets.all(8),
-    decoration: _panel(context),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
-        const Row(
-          children: [
-            Icon(Icons.lock_outline, size: 15, color: Color(0xFFFFD777)),
-            SizedBox(width: 5),
-            Text('--'),
-          ],
         ),
       ],
     ),

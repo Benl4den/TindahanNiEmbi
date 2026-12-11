@@ -25,9 +25,16 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    for (final width in [280.0, 320.0, 360.0, 390.0]) {
+    for (final width in [280.0, 320.0, 360.0, 390.0, 600.0, 1200.0]) {
       tester.view.physicalSize = Size(width, 700);
       await tester.pumpAndSettle();
+      final first = tester.getTopLeft(find.text('Alcohol'));
+      final second = tester.getTopLeft(find.text('Corneto'));
+      expect(
+        first.dy == second.dy,
+        width >= 600,
+        reason: 'column count at $width',
+      );
       expect(find.text('Active'), findsOneWidget);
       expect(find.text('Archived'), findsOneWidget);
       expect(find.text('Filter & Sort'), findsOneWidget);

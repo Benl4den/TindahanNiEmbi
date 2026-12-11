@@ -210,14 +210,16 @@ class _State extends State<AuthGate> {
       },
       child: LayoutBuilder(
         builder: (_, box) {
-          final wide = box.maxWidth >= 760;
+          final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+          final wide =
+              box.maxWidth >= 760 * scale && box.maxHeight >= 540 * scale;
           final brand = _LoginBrand(compact: !wide);
-          final form = Center(
-            child: SingleChildScrollView(
-              padding: EdgeInsets.symmetric(
-                horizontal: wide ? 44 : 24,
-                vertical: 24,
-              ),
+          final form = Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: wide ? 44 : 24,
+              vertical: 24,
+            ),
+            child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 510),
                 child: _loginCard(compact: !wide, ownerOnly: ownerOnly),
@@ -235,16 +237,26 @@ class _State extends State<AuthGate> {
                     Row(
                       children: [
                         Expanded(flex: 47, child: brand),
-                        Expanded(flex: 53, child: form),
+                        Expanded(
+                          flex: 53,
+                          child: Center(
+                            child: SingleChildScrollView(child: form),
+                          ),
+                        ),
                       ],
                     ),
                   ],
                 )
-              : Column(
-                  children: [
-                    SizedBox(height: 250, child: brand),
-                    Expanded(child: form),
-                  ],
+              : SingleChildScrollView(
+                  child: Column(
+                    children: [
+                      SizedBox(
+                        height: 250 * scale.clamp(1.0, double.infinity),
+                        child: brand,
+                      ),
+                      form,
+                    ],
+                  ),
                 );
         },
       ),

@@ -125,9 +125,9 @@ void main() {
       occurredAt: date,
     );
     expect(
-      (await DataIntegrityService(
-        db,
-      ).check()).problems.any((p) => p.contains('GCash service accounting')),
+      (await DataIntegrityService(db).check()).problems.any(
+        (p) => p.contains('GCash services with incomplete balance records'),
+      ),
       isTrue,
     );
   });

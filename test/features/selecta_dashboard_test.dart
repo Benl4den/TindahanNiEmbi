@@ -12,16 +12,8 @@ import 'package:tindahan_ni_embi/repositories/category_repository.dart';
 import 'package:tindahan_ni_embi/repositories/inventory_repository.dart';
 import 'package:tindahan_ni_embi/repositories/product_repository.dart';
 import 'package:tindahan_ni_embi/repositories/special_inventory_repository.dart';
-import 'package:tindahan_ni_embi/services/feature_access_service.dart';
 import 'package:tindahan_ni_embi/services/product_photo_service.dart';
 import 'package:tindahan_ni_embi/widgets/product_image.dart';
-
-class _ProSource extends AppPlanSource {
-  @override
-  AppPlan get plan => AppPlan.pro;
-  @override
-  Future<AppPlan> load() async => AppPlan.pro;
-}
 
 void main() {
   sqfliteFfiInit();
@@ -104,10 +96,6 @@ void main() {
             categories: categories,
             photoService: LocalProductPhotoService(),
             analytics: BrandAnalyticsRepository(db),
-            access: FeatureAccessService(
-              db,
-              planController: AppPlanController(_ProSource()),
-            ),
           ),
         ),
       );

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/formatters/display_labels.dart';
+import '../../../core/formatters/record_reference.dart';
 import '../../../core/formatters/number_format.dart';
 import '../../../repositories/cash_sale_repository.dart';
 
@@ -96,16 +97,16 @@ Future<void> showSalesHistoryDialog(
                                   e.isUtang ? Icons.people_alt : Icons.payments,
                                 ),
                                 title: Text(
-                                  '${e.isUtang ? 'UTANG Sale' : '${e.paymentMethod.label} Sale'} • ${e.reference}',
+                                  '${e.isUtang ? '' : '${e.paymentMethod.label} • '}${displayRecordReference(e.reference)}',
                                 ),
                                 subtitle: Text(
                                   '${e.customerName == null ? '' : '${e.customerName} • '}${MaterialLocalizations.of(context).formatMediumDate(local)} • ${TimeOfDay.fromDateTime(local).format(context)}\n'
-                                  '${e.itemCount} items • ${e.correctedById != null
+                                  '${e.itemCount} ${e.itemCount == 1 ? 'item' : 'items'} • ${e.correctedById != null
                                       ? DisplayLabels.status('CORRECTED')
                                       : e.status == 'REVERSED'
                                       ? DisplayLabels.status('REVERSED')
                                       : DisplayLabels.status('POSTED')}'
-                                  '${e.correctionOfId == null ? '' : '\nFix for #${e.correctionOfId}'}',
+                                  '${e.correctionOfId == null ? '' : '\nReplaces a corrected sale'}',
                                 ),
                                 trailing: Text(
                                   standardMoney(e.totalCentavos),

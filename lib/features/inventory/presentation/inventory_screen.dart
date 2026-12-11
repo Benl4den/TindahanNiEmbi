@@ -9,8 +9,6 @@ import '../../../models/inventory_movement.dart';
 import '../../../core/formatters/display_labels.dart';
 import '../../../models/product.dart';
 import '../../../repositories/inventory_repository.dart';
-import '../../../services/feature_access_service.dart';
-import '../../../widgets/feature_access_builder.dart';
 import '../../help/help_button.dart';
 import '../../help/help_content.dart';
 
@@ -265,11 +263,9 @@ class InventoryScreen extends StatefulWidget {
   const InventoryScreen({
     super.key,
     required this.repository,
-    required this.access,
     this.openStockIn = false,
   });
   final InventoryRepository repository;
-  final FeatureAccessService access;
   final bool openStockIn;
   @override
   State<InventoryScreen> createState() => _InventoryScreenState();
@@ -280,9 +276,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
   late Future<List<InventoryMovement>> _history;
   late Future<OwnedInventorySummary> _summary;
   late Future<Map<int, OwnedInventoryProductValue>> _productValues;
-  late Future<OwnedInventoryHealth> _freeHealth;
-  late Future<OwnedInventoryHealth> _proHealth;
-  bool _proLoaded = false;
+  late Future<OwnedInventoryHealth> _health;
   final _search = TextEditingController();
   ProductStockStatus? _status;
   String _sort = 'Name';
@@ -299,15 +293,13 @@ class _InventoryScreenState extends State<InventoryScreen> {
   void _reload() {
     _products = widget.repository.current();
     _history = widget.repository.history();
-    _freeHealth = widget.repository.ownedHealth();
-    _proLoaded = false;
+    _loadProValues();
   }
 
   void _loadProValues() {
-    _proHealth = widget.repository.ownedHealth(includeRecentSales: true);
+    _health = widget.repository.ownedHealth(includeRecentSales: true);
     _summary = widget.repository.ownedSummary();
     _productValues = widget.repository.ownedProductValues();
-    _proLoaded = true;
   }
 
   @override
@@ -389,6 +381,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                 TextField(
                   controller: quantity,
                   keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                   decoration: const InputDecoration(
                     labelText: AppStrings.quantity,
                     border: OutlineInputBorder(),
@@ -398,6 +391,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                 TextField(
                   controller: cost,
                   keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                   decoration: const InputDecoration(
                     labelText: AppStrings.unitCost,
                     border: OutlineInputBorder(),
@@ -482,18 +476,10 @@ class _InventoryScreenState extends State<InventoryScreen> {
         const SizedBox(width: 8),
       ],
     ),
-    body: FeatureAccessBuilder(
-      access: widget.access,
-      feature: ProFeature.inventoryInsights,
-      builder: (context, pro) {
-        if (pro && !_proLoaded) _loadProValues();
-        if (!pro) _proLoaded = false;
-        return _inventoryBody(pro);
-      },
-    ),
+    body: _inventoryBody(),
   );
 
-  Widget _inventoryBody(bool pro) => FutureBuilder<List<Product>>(
+  Widget _inventoryBody() => FutureBuilder<List<Product>>(
     future: _products,
     builder: (_, products) {
       if (products.hasError) {
@@ -512,7 +498,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
         children: [
           FutureBuilder<OwnedInventoryHealth>(
-            future: pro ? _proHealth : _freeHealth,
+            future: _health,
             builder: (_, healthSnapshot) {
               if (healthSnapshot.hasError) {
                 return const Text(
@@ -524,30 +510,28 @@ class _InventoryScreenState extends State<InventoryScreen> {
               }
               final health = healthSnapshot.data!;
               return FutureBuilder<OwnedInventorySummary>(
-                future: pro ? _summary : null,
+                future: _summary,
                 builder: (_, summarySnapshot) {
-                  if (pro && summarySnapshot.hasError) {
+                  if (summarySnapshot.hasError) {
                     return const Text(
                       'Inventory values are temporarily unavailable.',
                     );
                   }
-                  if (pro && !summarySnapshot.hasData) {
+                  if (!summarySnapshot.hasData) {
                     return const Center(child: CircularProgressIndicator());
                   }
                   return FutureBuilder<Map<int, OwnedInventoryProductValue>>(
-                    future: pro ? _productValues : null,
+                    future: _productValues,
                     builder: (_, values) {
-                      if (pro && values.hasError) {
+                      if (values.hasError) {
                         return const Text(
                           'Could not load product values. Try again.',
                         );
                       }
-                      if (pro && !values.hasData) {
+                      if (!values.hasData) {
                         return const Center(child: CircularProgressIndicator());
                       }
-                      final productValues = pro
-                          ? values.data!
-                          : <int, OwnedInventoryProductValue>{};
+                      final productValues = values.data!;
                       final filtered = visible.where((product) {
                         final owned = health.productIds.contains(product.id);
                         return _ownership == 'All products' ||
@@ -557,13 +541,9 @@ class _InventoryScreenState extends State<InventoryScreen> {
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          _summaryCards(
-                            pro ? summarySnapshot.data : null,
-                            health,
-                            pro,
-                          ),
+                          _summaryCards(summarySnapshot.data!),
                           const SizedBox(height: 12),
-                          pro ? _inventoryHealth(health) : _lockedInsights(),
+                          _inventoryHealth(health),
                           const SizedBox(height: 16),
                           _inventoryToolbar(),
                           const SizedBox(height: 12),
@@ -597,7 +577,6 @@ class _InventoryScreenState extends State<InventoryScreen> {
                             filtered,
                             productValues,
                             health.productIds,
-                            pro,
                           ),
                         ],
                       );
@@ -719,12 +698,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
     return products;
   }
 
-  Widget _summaryCards(
-    OwnedInventorySummary? summary,
-    OwnedInventoryHealth health,
-    bool pro,
-  ) {
-    final s = summary;
+  Widget _summaryCards(OwnedInventorySummary s) {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -765,57 +739,30 @@ class _InventoryScreenState extends State<InventoryScreen> {
                 spacing: 12,
                 runSpacing: 12,
                 children: [
-                  if (pro) ...[
-                    _summaryMetric(
-                      'Current Inventory Cost',
-                      standardMoney(s!.inventoryCostCentavos),
-                      'How much your current owned stock costs you.',
-                      Icons.inventory_2_outlined,
-                      width,
-                      const Color(0xFF64CF9D),
-                    ),
-                    _summaryMetric(
-                      'Potential Sales Value',
-                      standardMoney(s.potentialSalesValueCentavos),
-                      'How much you could receive if all current stock is sold at current selling prices.',
-                      Icons.sell_outlined,
-                      width,
-                      const Color(0xFF79B7F4),
-                    ),
-                    _summaryMetric(
-                      'Potential Gross Profit',
-                      standardMoney(s.potentialGrossProfitCentavos),
-                      'Potential Sales Value minus Inventory Cost.',
-                      Icons.trending_up,
-                      width,
-                      const Color(0xFFFFB45C),
-                    ),
-                  ] else ...[
-                    _summaryMetric(
-                      'Active Products',
-                      '${health.activeProducts}',
-                      'Products with stock',
-                      Icons.inventory_2_outlined,
-                      width,
-                      const Color(0xFF64CF9D),
-                    ),
-                    _summaryMetric(
-                      'Low Stock',
-                      '${health.lowStock}',
-                      'Needs attention',
-                      Icons.warning_amber_rounded,
-                      width,
-                      const Color(0xFFFFCE56),
-                    ),
-                    _summaryMetric(
-                      'Out of Stock',
-                      '${health.outOfStock}',
-                      'Unavailable',
-                      Icons.cancel_outlined,
-                      width,
-                      const Color(0xFFFF7777),
-                    ),
-                  ],
+                  _summaryMetric(
+                    'Current Inventory Cost',
+                    standardMoney(s.inventoryCostCentavos),
+                    'How much your current owned stock costs you.',
+                    Icons.inventory_2_outlined,
+                    width,
+                    const Color(0xFF64CF9D),
+                  ),
+                  _summaryMetric(
+                    'Potential Sales Value',
+                    standardMoney(s.potentialSalesValueCentavos),
+                    'How much you could receive if all current stock is sold at current selling prices.',
+                    Icons.sell_outlined,
+                    width,
+                    const Color(0xFF79B7F4),
+                  ),
+                  _summaryMetric(
+                    'Potential Gross Profit',
+                    standardMoney(s.potentialGrossProfitCentavos),
+                    'Potential Sales Value minus Inventory Cost.',
+                    Icons.trending_up,
+                    width,
+                    const Color(0xFFFFB45C),
+                  ),
                 ],
               );
             },
@@ -916,10 +863,6 @@ class _InventoryScreenState extends State<InventoryScreen> {
               'Inventory Health',
               style: Theme.of(context).textTheme.titleMedium,
             ),
-            const Chip(
-              label: Text('PRO'),
-              visualDensity: VisualDensity.compact,
-            ),
           ],
         ),
         const Text('A quick view of your inventory status.'),
@@ -1009,119 +952,6 @@ class _InventoryScreenState extends State<InventoryScreen> {
     ),
   );
 
-  Widget _lockedInsights() => Container(
-    width: double.infinity,
-    padding: const EdgeInsets.all(16),
-    decoration: BoxDecoration(
-      color: Theme.of(context).colorScheme.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(16),
-      border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Wrap(
-          spacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            const Icon(Icons.lock, color: Color(0xFFFFCE56)),
-            Text(
-              'Inventory Value & Profit Insights',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const Chip(
-              label: Text('PRO'),
-              visualDensity: VisualDensity.compact,
-            ),
-          ],
-        ),
-        const SizedBox(height: 5),
-        const Text(
-          'Know how much money is currently invested in your stock, its potential sales value, and potential gross profit.',
-        ),
-        const SizedBox(height: 12),
-        LayoutBuilder(
-          builder: (_, box) {
-            final columns = box.maxWidth >= 640 ? 4 : 2;
-            final width = (box.maxWidth - (columns - 1) * 8) / columns;
-            return Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                SizedBox(
-                  width: width,
-                  height: 68,
-                  child: const Icon(
-                    Icons.bar_chart_rounded,
-                    color: Color(0xFF65D7A6),
-                    size: 42,
-                  ),
-                ),
-                for (final label in [
-                  'Inventory Cost',
-                  'Potential Sales Value',
-                  'Potential Gross Profit',
-                ])
-                  Container(
-                    width: width,
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.surfaceContainer,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        const Row(
-                          children: [
-                            Icon(
-                              Icons.lock,
-                              size: 16,
-                              color: Color(0xFFFFCE56),
-                            ),
-                            SizedBox(width: 5),
-                            Text('--'),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
-            );
-          },
-        ),
-        const SizedBox(height: 12),
-        SizedBox(
-          width: double.infinity,
-          child: FilledButton.icon(
-            onPressed: () => showDialog<void>(
-              context: context,
-              builder: (dialog) => AlertDialog(
-                title: const Text('Pro is coming later'),
-                content: const Text(
-                  'Subscriptions are not available yet. Your stock and records remain available in the Free plan.',
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(dialog),
-                    child: const Text('OK'),
-                  ),
-                ],
-              ),
-            ),
-            icon: const Icon(Icons.workspace_premium_outlined),
-            label: const Text('Preview Pro  ›'),
-          ),
-        ),
-      ],
-    ),
-  );
-
   String _movementQuantity(InventoryMovement movement, int quantity) =>
       baseQuantityText(
         quantity,
@@ -1133,7 +963,6 @@ class _InventoryScreenState extends State<InventoryScreen> {
     List<Product> products,
     Map<int, OwnedInventoryProductValue> values,
     Set<int> ownedIds,
-    bool pro,
   ) => products.isEmpty
       ? const Padding(
           padding: EdgeInsets.all(40),
@@ -1164,7 +993,6 @@ class _InventoryScreenState extends State<InventoryScreen> {
                         p,
                         value,
                         ownedIds.contains(p.id),
-                        pro,
                         statusLabel,
                         out,
                         low,
@@ -1173,7 +1001,6 @@ class _InventoryScreenState extends State<InventoryScreen> {
                         p,
                         value,
                         ownedIds.contains(p.id),
-                        pro,
                         statusLabel,
                         out,
                         low,
@@ -1187,7 +1014,6 @@ class _InventoryScreenState extends State<InventoryScreen> {
     Product product,
     OwnedInventoryProductValue? value,
     bool owned,
-    bool pro,
     String status,
     bool out,
     bool low,
@@ -1195,16 +1021,16 @@ class _InventoryScreenState extends State<InventoryScreen> {
     padding: const EdgeInsets.all(14),
     child: Row(
       children: [
-        Expanded(flex: pro ? 4 : 8, child: _productIdentity(product, owned)),
-        if (pro) const VerticalDivider(width: 24),
-        if (pro && value == null)
+        Expanded(flex: 4, child: _productIdentity(product, owned)),
+        const VerticalDivider(width: 24),
+        if (value == null)
           const Expanded(
             flex: 3,
             child: Text(
               'Supplier-owned stock • excluded from owned inventory values',
             ),
           )
-        else if (pro && value != null) ...[
+        else ...[
           Expanded(
             child: _valueCell(
               'Current Stock Cost',
@@ -1235,7 +1061,6 @@ class _InventoryScreenState extends State<InventoryScreen> {
     Product product,
     OwnedInventoryProductValue? value,
     bool owned,
-    bool pro,
     String status,
     bool out,
     bool low,
@@ -1250,14 +1075,14 @@ class _InventoryScreenState extends State<InventoryScreen> {
           ],
         ),
         const SizedBox(height: 14),
-        if (pro && value == null)
+        if (value == null)
           const Align(
             alignment: Alignment.centerLeft,
             child: Text(
               'Supplier-owned stock • excluded from owned inventory values',
             ),
           )
-        else if (pro && value != null)
+        else
           Wrap(
             spacing: 24,
             runSpacing: 12,

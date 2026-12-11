@@ -8,13 +8,8 @@ import '../../../widgets/product_image.dart';
 import '../../../widgets/balanced_card_grid.dart';
 
 class DailyClosingOverview extends StatelessWidget {
-  const DailyClosingOverview({
-    super.key,
-    required this.summary,
-    this.walletServicesAllowed = true,
-  });
+  const DailyClosingOverview({super.key, required this.summary});
   final DailyClosingSummary summary;
-  final bool walletServicesAllowed;
   @override
   Widget build(BuildContext context) {
     final x = summary;
@@ -79,28 +74,16 @@ class DailyClosingOverview extends StatelessWidget {
           panel('Recorded Cash In', Icons.south_west, green, [
             row('Cash Sales', x.cashSales),
             row('UTANG Payments in Cash', x.cashPayments),
-            if (walletServicesAllowed) ...[
-              row('GCash Services — Cash Received', x.gcashServiceCashReceived),
-              row('Maya Services — Cash Received', x.mayaServiceCashReceived),
-            ] else
-              row(
-                'E-Wallet Services — Cash Received',
-                x.gcashServiceCashReceived + x.mayaServiceCashReceived,
-              ),
+            row('GCash Services — Cash Received', x.gcashServiceCashReceived),
+            row('Maya Services — Cash Received', x.mayaServiceCashReceived),
             row('5/6 Loans Received in Cash', x.loanCashReceived),
             const Divider(),
             row('Net Cash In', x.cashReceived, color: green, strong: true),
           ]),
           panel('Recorded Cash Out', Icons.north_east, red, [
             row('Operating Expenses in Cash', x.cashExpenses),
-            if (walletServicesAllowed) ...[
-              row('GCash Services — Cash Paid Out', x.gcashServiceCashPaid),
-              row('Maya Services — Cash Paid Out', x.mayaServiceCashPaid),
-            ] else
-              row(
-                'E-Wallet Services — Cash Paid Out',
-                x.gcashServiceCashPaid + x.mayaServiceCashPaid,
-              ),
+            row('GCash Services — Cash Paid Out', x.gcashServiceCashPaid),
+            row('Maya Services — Cash Paid Out', x.mayaServiceCashPaid),
             row('Supplier Payments in Cash', x.cashRemittances),
             row('5/6 Loan Payments in Cash', x.loanCashPayments),
             if (x.loanCashPaymentReversals != 0)
@@ -169,8 +152,7 @@ class DailyClosingOverview extends StatelessWidget {
               color: blue,
               strong: true,
             ),
-            if (walletServicesAllowed)
-              row('Service Fee Income', x.serviceFeeIncome),
+            row('Service Fee Income', x.serviceFeeIncome),
             const Text('Includes recorded cancellations and fixes.'),
           ]),
           panel('Maya Wallet', Icons.account_balance_wallet_outlined, blue, [
@@ -185,25 +167,21 @@ class DailyClosingOverview extends StatelessWidget {
               color: blue,
               strong: true,
             ),
-            if (walletServicesAllowed) ...[
-              row('Service Fee Income', x.mayaServiceFeeIncome),
-              row('Maya Sales', x.mayaSales),
-              row('UTANG Payments with Maya', x.mayaPayments),
-              row('Expenses paid with Maya', x.mayaExpenses),
-              row('Supplier Payments with Maya', x.mayaRemittances),
-              row('5/6 Loans Received with Maya', x.loanMayaReceived),
-              row('5/6 Loan Payments with Maya', x.loanMayaPayments),
-              if (x.loanMayaPaymentReversals != 0)
-                row('Reversed 5/6 Loan Payments', -x.loanMayaPaymentReversals),
-            ],
+            row('Service Fee Income', x.mayaServiceFeeIncome),
+            row('Maya Sales', x.mayaSales),
+            row('UTANG Payments with Maya', x.mayaPayments),
+            row('Expenses paid with Maya', x.mayaExpenses),
+            row('Supplier Payments with Maya', x.mayaRemittances),
+            row('5/6 Loans Received with Maya', x.loanMayaReceived),
+            row('5/6 Loan Payments with Maya', x.loanMayaPayments),
+            if (x.loanMayaPaymentReversals != 0)
+              row('Reversed 5/6 Loan Payments', -x.loanMayaPaymentReversals),
             const Text('Maya is separate from physical cash and GCash.'),
           ]),
           panel('E-Wallet Fees Earned', Icons.payments_outlined, green, [
-            if (walletServicesAllowed) ...[
-              row('GCash Fees', x.serviceFeeIncome),
-              row('Maya Fees', x.mayaServiceFeeIncome),
-              const Divider(),
-            ],
+            row('GCash Fees', x.serviceFeeIncome),
+            row('Maya Fees', x.mayaServiceFeeIncome),
+            const Divider(),
             row(
               'Total Fees',
               x.serviceFeeIncome + x.mayaServiceFeeIncome,
@@ -317,23 +295,14 @@ class DailyClosingOverview extends StatelessWidget {
         const SizedBox(height: 16),
         ExpansionTile(
           tilePadding: EdgeInsets.zero,
-          title: Text(
-            walletServicesAllowed
-                ? 'Additional Expense & GCash Details'
-                : 'Additional Expense Details',
-          ),
+          title: const Text('Additional Expense & GCash Details'),
           children: [
             row('Expenses Paid in Cash', x.cashExpenses),
             row('Expenses Paid with GCash', x.gcashExpenses),
-            if (walletServicesAllowed) ...[
-              StoreValueRow('Cash-In Transactions', '${x.cashInServiceCount}'),
-              StoreValueRow(
-                'Cash-Out Transactions',
-                '${x.cashOutServiceCount}',
-              ),
-              row('Cash-In Fees', x.cashInServiceFees),
-              row('Cash-Out Fees', x.cashOutServiceFees),
-            ],
+            StoreValueRow('Cash-In Transactions', '${x.cashInServiceCount}'),
+            StoreValueRow('Cash-Out Transactions', '${x.cashOutServiceCount}'),
+            row('Cash-In Fees', x.cashInServiceFees),
+            row('Cash-Out Fees', x.cashOutServiceFees),
           ],
         ),
       ],
