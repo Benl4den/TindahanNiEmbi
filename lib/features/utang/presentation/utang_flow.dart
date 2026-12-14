@@ -35,6 +35,7 @@ import '../../../widgets/app_state_view.dart';
 import '../../../widgets/app_alerts.dart';
 import '../../help/help_button.dart';
 import '../../help/help_content.dart';
+import '../../customers/presentation/customer_layout.dart';
 import 'customer_account_details_view.dart';
 
 class UtangCustomerScreen extends StatefulWidget {
@@ -45,7 +46,9 @@ class UtangCustomerScreen extends StatefulWidget {
     required this.utang,
     required this.payments,
     this.reversals,
+    this.phoneShell,
   });
+  final bool? phoneShell;
   final CustomerRepository customers;
   final ProductRepository products;
   final UtangRepository utang;
@@ -134,8 +137,17 @@ class _UtangCustomerScreenState extends State<UtangCustomerScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) {
+    // A tablet sidebar can leave a phone-sized workspace.
+    if (widget.phoneShell ?? isCustomerPhone(context)) {
+      return CustomerLayout(builder: (context) => _page(context, true));
+    }
+    return _page(context, false);
+  }
+
+  Widget _page(BuildContext context, bool phone) => Scaffold(
     appBar: AppBar(
+      titleSpacing: phone ? 12 : null,
       title: const Text('Mga Nangutang'),
       actions: const [HelpButton(topic: HelpTopicId.utang)],
     ),
@@ -184,6 +196,9 @@ class _UtangCustomerScreenState extends State<UtangCustomerScreen> {
                         ),
                   )
                   .length;
+              if (phone) {
+                return _phoneSummary(context, total, owing.length, recent);
+              }
               final balance = _utangMetric(
                 'Outstanding UTANG',
                 standardMoney(total),
@@ -236,43 +251,10 @@ class _UtangCustomerScreenState extends State<UtangCustomerScreen> {
         ),
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
-            child: LayoutBuilder(
-              builder: (context, constraints) => constraints.maxWidth >= 620
-                  ? Row(
-                      children: [
-                        Expanded(
-                          child: AppSearchField(
-                            controller: q,
-                            hintText: 'Search customers...',
-                            onChanged: (_) => setState(reload),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        FilledButton.icon(
-                          onPressed: create,
-                          icon: const Icon(Icons.person_add),
-                          label: const Text('Add New Customer'),
-                        ),
-                      ],
-                    )
-                  : Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        AppSearchField(
-                          controller: q,
-                          hintText: 'Search customers...',
-                          onChanged: (_) => setState(reload),
-                        ),
-                        const SizedBox(height: 10),
-                        FilledButton.icon(
-                          onPressed: create,
-                          icon: const Icon(Icons.person_add),
-                          label: const Text('Add New Customer'),
-                        ),
-                      ],
-                    ),
-            ),
+            padding: phone
+                ? const EdgeInsets.fromLTRB(12, 8, 12, 4)
+                : const EdgeInsets.fromLTRB(20, 14, 20, 10),
+            child: _customerTools(context, phone),
           ),
         ),
         FutureBuilder<List<Customer>>(
@@ -292,18 +274,28 @@ class _UtangCustomerScreenState extends State<UtangCustomerScreen> {
                         child: Center(
                           child: Text(
                             q.text.trim().isEmpty
-                                ? 'No UTANGAN yet.\nAdd an UTANGAN to start tracking UTANG.'
+                                ? phone
+                                      ? 'No customers yet. Add one to get started.'
+                                      : 'No UTANGAN yet.\nAdd an UTANGAN to start tracking UTANG.'
                                 : 'No matching customers.\nTry another search.',
                             textAlign: TextAlign.center,
                           ),
                         ),
                       )
                     : SliverPadding(
-                        padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+                        padding: phone
+                            ? const EdgeInsets.fromLTRB(12, 0, 12, 16)
+                            : const EdgeInsets.fromLTRB(20, 4, 20, 24),
                         sliver: SliverList.builder(
                           itemCount: s.data!.length,
                           itemBuilder: (_, index) {
                             final c = s.data![index];
+                            if (phone) {
+                              return CustomerBalanceRow(
+                                customer: c,
+                                onTap: () => openCustomer(c),
+                              );
+                            }
                             return UtangCustomerCard(
                               customer: c,
                               onTap: () => openCustomer(c),
@@ -319,6 +311,135 @@ class _UtangCustomerScreenState extends State<UtangCustomerScreen> {
       ],
     ),
   );
+
+  Widget _customerTools(BuildContext context, bool phone) {
+    final search = AppSearchField(
+      controller: q,
+      hintText: 'Search customers...',
+      onChanged: (_) => setState(reload),
+    );
+    final add = FilledButton.icon(
+      onPressed: create,
+      icon: Icon(phone ? Icons.add : Icons.person_add),
+      label: Text(phone ? 'Add Customer' : 'Add New Customer'),
+    );
+    if (phone) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            children: [
+              Text(
+                'Customers',
+                style: Theme.of(context).textTheme.titleLarge
+                    ?.copyWith(fontWeight: FontWeight.w700),
+              ),
+              add,
+            ],
+          ),
+          const SizedBox(height: 4),
+          search,
+          const SizedBox(height: 6),
+        ],
+      );
+    }
+    return LayoutBuilder(
+      builder: (_, box) => box.maxWidth >= 620
+          ? Row(
+              children: [
+                Expanded(child: search),
+                const SizedBox(width: 12),
+                add,
+              ],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [search, const SizedBox(height: 10), add],
+            ),
+    );
+  }
+
+  Widget _phoneSummary(BuildContext context, int total, int owing, int recent) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    final ink = dark ? colors.onPrimaryContainer : colors.onPrimary;
+    final caption = theme.textTheme.bodySmall?.copyWith(
+      color: ink.withValues(alpha: .90),
+    );
+    Widget count(String label, int number) => Row(
+      children: [
+        Text(
+          '$number',
+          style: theme.textTheme.titleMedium?.copyWith(
+            color: ink,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(child: Text(label, style: caption)),
+      ],
+    );
+    final customers = count('Customers with balance', owing);
+    final paid = count('Paid in last 7 days', recent);
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: BoxDecoration(
+        color: dark ? colors.primaryContainer : colors.primary,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Outstanding UTANG',
+            style: caption?.copyWith(fontWeight: FontWeight.w500),
+          ),
+          const SizedBox(height: 2),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              standardMoney(total),
+              style: theme.textTheme.headlineSmall?.copyWith(
+                color: ink,
+                fontSize: 26,
+                height: 1.15,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          Divider(height: 18, color: ink.withValues(alpha: .24)),
+          LayoutBuilder(
+            builder: (context, box) {
+              if (box.maxWidth <
+                  250 * MediaQuery.textScalerOf(context).scale(12) / 12) {
+                return Column(
+                  children: [customers, const SizedBox(height: 4), paid],
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(child: customers),
+                  Container(
+                    width: 1,
+                    height: 26,
+                    margin: const EdgeInsets.symmetric(horizontal: 12),
+                    color: ink.withValues(alpha: .24),
+                  ),
+                  Expanded(child: paid),
+                ],
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _utangMetric(String label, String value, Color color) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -699,8 +820,10 @@ class _UtangReviewScreenState extends State<UtangReviewScreen> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      PopScope<Object?>(canPop: !saving, child: _buildContent(context));
+  Widget build(BuildContext context) => PopScope<Object?>(
+    canPop: !saving,
+    child: CustomerLayout(builder: _buildContent),
+  );
 
   Widget _buildContent(BuildContext context) => FutureBuilder<CustomerDetails>(
     future: widget.customers.details(widget.customer.id),
@@ -713,7 +836,7 @@ class _UtangReviewScreenState extends State<UtangReviewScreen> {
       return Scaffold(
         appBar: AppBar(title: const Text('Review UTANG Sale')),
         body: ListView(
-          padding: const EdgeInsets.all(24),
+          padding: EdgeInsets.all(isCustomerPhone(context) ? 14 : 24),
           children: [
             Text(
               widget.customer.fullName,
@@ -734,7 +857,7 @@ class _UtangReviewScreenState extends State<UtangReviewScreen> {
               'Total UTANG Balance: ${standardMoney(old + newDebt)}',
               style: Theme.of(context).textTheme.headlineSmall,
             ),
-            const SizedBox(height: 24),
+            SizedBox(height: isCustomerPhone(context) ? 12 : 24),
             FilledButton(
               onPressed: saving ? null : save,
               child: const Text('Save UTANG Sale'),
@@ -920,7 +1043,9 @@ class _CustomerUtangState extends State<CustomerUtangScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => CustomerLayout(builder: _accountPage);
+
+  Widget _accountPage(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Customer Account Details')),
     body: FutureBuilder<CustomerDetails>(
       future: data,
@@ -940,7 +1065,9 @@ class _CustomerUtangState extends State<CustomerUtangScreen> {
             ),
           );
         }
-        if (!s.hasData) return const Center(child: CircularProgressIndicator());
+        if (!s.hasData) {
+          return const Center(child: CircularProgressIndicator());
+        }
         final d = s.data!;
         final currentBalance =
             visibleBalanceCentavos ?? d.customer.balanceCentavos;

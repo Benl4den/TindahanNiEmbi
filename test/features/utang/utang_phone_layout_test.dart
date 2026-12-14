@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:tindahan_ni_embi/core/theme/app_theme.dart';
@@ -6,6 +7,9 @@ import 'package:tindahan_ni_embi/database/app_database.dart';
 import 'package:tindahan_ni_embi/features/payments/presentation/payment_screen.dart';
 import 'package:tindahan_ni_embi/features/utang/presentation/utang_flow.dart';
 import 'package:tindahan_ni_embi/models/customer.dart';
+import 'package:tindahan_ni_embi/features/utang/presentation/utang_checkout.dart';
+import 'package:tindahan_ni_embi/models/product.dart';
+import 'package:tindahan_ni_embi/models/utang_draft.dart';
 import 'package:tindahan_ni_embi/models/payment_method.dart';
 import 'package:tindahan_ni_embi/repositories/customer_repository.dart';
 import 'package:tindahan_ni_embi/repositories/payment_repository.dart';
@@ -15,9 +19,117 @@ import 'package:tindahan_ni_embi/repositories/utang_repository.dart';
 void main() {
   sqfliteFfiInit();
 
+  testWidgets(
+    'phone checkout gives search a full row and keeps customer actions reachable',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 640);
+      addTearDown(tester.view.reset);
+      final app = AppDatabase(
+        factory: databaseFactoryFfi,
+        databasePath: inMemoryDatabasePath,
+      );
+      addTearDown(app.close);
+      final db = (await tester.runAsync(() => app.database))!;
+      final customers = SqliteCustomerRepository(db);
+      await tester.runAsync(
+        () => customers.create(const CustomerDraft(fullName: 'Hazel')),
+      );
+      final now = DateTime.utc(2026);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: Dialog(
+            insetPadding: const EdgeInsets.all(16),
+            child: UtangCheckoutPicker(
+              customers: customers,
+              utang: UtangRepository(db),
+              products: [
+                Product(
+                  id: 1,
+                  categoryId: 1,
+                  name: 'Coffee',
+                  photoPath: '',
+                  purchasePriceCentavos: 500,
+                  sellingPriceCentavos: 1200,
+                  currentQuantity: 3,
+                  minimumStockLevel: 1,
+                  isArchived: false,
+                  createdAt: now,
+                  updatedAt: now,
+                ),
+              ],
+              items: const [UtangItemDraft(productId: 1, quantity: 1)],
+            ),
+          ),
+        ),
+      );
+      Future<void> settle() async {
+        await tester.pump();
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 120)),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await settle();
+      final search = find.byType(TextField);
+      expect(tester.getSize(search).width, greaterThan(290));
+      expect(
+        tester.getBottomLeft(search).dy,
+        lessThan(tester.getTopLeft(find.text('Add New Customer')).dy),
+      );
+      await tester.tap(find.text('Add New Customer'));
+      await settle();
+      expect(
+        tester.getCenter(find.text('Cancel')).dy,
+        tester.getCenter(find.text('Save')).dy,
+      );
+      tester.view.viewInsets = const FakeViewPadding(bottom: 280);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Save'));
+      expect(tester.takeException(), isNull);
+      tester.view.resetViewInsets();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Hazel'));
+      await settle();
+      expect(find.text('Confirm UTANG Sale').hitTestable(), findsOneWidget);
+      expect(find.text('₱12.00'), findsWidgets);
+      for (final size in [
+        const Size(280, 568),
+        const Size(640, 320),
+        const Size(1200, 800),
+      ]) {
+        tester.view.physicalSize = size;
+        await settle();
+        final confirm = find.text('Confirm UTANG Sale');
+        await tester.scrollUntilVisible(
+          confirm,
+          100,
+          scrollable: find
+              .descendant(
+                of: find.byType(UtangCheckoutReview),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        await tester.pumpAndSettle();
+        expect(confirm.hitTestable(), findsOneWidget, reason: '$size');
+        expect(tester.takeException(), isNull);
+      }
+    },
+  );
+
   testWidgets('UTANG summary fits narrow Android widths without split words', (
     tester,
   ) async {
+    // Check the heading and action with the actual app font metrics.
+    await (FontLoader('Inter')..addFont(
+          rootBundle.load('assets/fonts/Inter-VariableFont_opsz,wght.ttf'),
+        ))
+        .load();
     tester.view.physicalSize = const Size(320, 700);
     tester.view.devicePixelRatio = 1;
     tester.view.padding = const FakeViewPadding(top: 24, bottom: 24);
@@ -33,9 +145,16 @@ void main() {
     addTearDown(app.close);
     final db = (await tester.runAsync(() => app.database))!;
 
+    await tester.runAsync(
+      () =>
+          SqliteCustomerRepository(db)
+              .create(const CustomerDraft(fullName: 'Erwin')),
+    );
     await tester.pumpWidget(
       MaterialApp(
-        theme: AppTheme.light,
+        theme: AppTheme.light.copyWith(
+          textTheme: AppTheme.light.textTheme.apply(fontFamily: 'Inter'),
+        ),
         home: UtangCustomerScreen(
           customers: SqliteCustomerRepository(db),
           products: SqliteProductRepository(db),
@@ -52,12 +171,34 @@ void main() {
     for (final size in const [
       Size(280, 600),
       Size(320, 700),
+      Size(360, 640),
       Size(390, 844),
       Size(800, 600),
     ]) {
       tester.view.physicalSize = size;
       await tester.pumpAndSettle();
       expect(find.text('Outstanding UTANG'), findsOneWidget);
+      expect(find.text('Customers'), findsOneWidget);
+      expect(find.text('Erwin'), findsOneWidget);
+      if (size.width == 360) {
+        expect(find.text('Erwin').hitTestable(), findsOneWidget);
+        expect(
+          tester.getCenter(find.text('Customers')).dy,
+          closeTo(tester.getCenter(find.text('Add Customer')).dy, 1),
+        );
+        expect(
+          tester.getTopLeft(find.text('Settled')).dx,
+          greaterThan(tester.getTopLeft(find.text('Erwin')).dx),
+        );
+        expect(
+          tester.getBottomLeft(find.text('Add Customer')).dy,
+          lessThan(360),
+        );
+        expect(
+          tester.getSize(find.byType(TextField).first).width,
+          greaterThan(320),
+        );
+      }
       expect(find.text('Customers with balance'), findsOneWidget);
       expect(find.text('Paid in last 7 days'), findsOneWidget);
       expect(tester.takeException(), isNull);

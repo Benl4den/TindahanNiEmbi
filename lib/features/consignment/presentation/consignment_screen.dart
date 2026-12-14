@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import '../../../core/theme/phone_theme.dart';
+
 import 'package:flutter/services.dart';
 
 import '../../../widgets/app_back_navigation.dart';
@@ -748,6 +751,40 @@ class _ConsignmentScreenState extends State<ConsignmentScreen> {
     child: _buildContent(context),
   );
 
+  Widget _phoneTotals(List<(String, String)> rows) {
+    final theme = Theme.of(context);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Column(
+          children: [
+            for (final (label, value) in rows)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(label, style: theme.textTheme.bodyMedium),
+                    ),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        value,
+                        textAlign: TextAlign.end,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildContent(BuildContext context) => Scaffold(
     appBar: AppBar(
       leading: selectedConsignorId == null
@@ -760,7 +797,9 @@ class _ConsignmentScreenState extends State<ConsignmentScreen> {
                 _reload();
               }),
             ),
-      title: _headerTitle,
+      title: PhoneTheme.isPhone(context)
+          ? const Text('Consignment')
+          : _headerTitle,
       actions: const [HelpButton(topic: HelpTopicId.consignment)],
     ),
     body: FutureBuilder(
@@ -775,6 +814,7 @@ class _ConsignmentScreenState extends State<ConsignmentScreen> {
           );
         }
         if (!s.hasData) return const Center(child: CircularProgressIndicator());
+        final phone = PhoneTheme.isPhone(context);
         final overview = s.data!.overview,
             summary = s.data!.summary,
             cards = s.data!.cards,
@@ -801,42 +841,49 @@ class _ConsignmentScreenState extends State<ConsignmentScreen> {
           );
           return ListView(
             key: const Key('consignor-company-list'),
-            padding: const EdgeInsets.all(20),
+            padding: EdgeInsets.all(phone ? 12 : 20),
             children: [
-              ModuleOverviewPanel(
-                title: 'Consignment Overview',
-                subtitle:
-                    'Your consigned stock, supplier balances, and earnings.',
-                metrics: [
-                  ModuleOverviewMetric(
-                    'Consigned Stock Value',
-                    money(overview.inventoryValueCentavos),
-                    Icons.inventory_2_outlined,
-                    Theme.of(context).colorScheme.primary,
-                  ),
-                  ModuleOverviewMetric(
-                    'Amount Owed to Suppliers',
-                    money(overview.payableCentavos),
-                    Icons.request_quote_outlined,
-                    Theme.of(context).colorScheme.error,
-                  ),
-                  ModuleOverviewMetric(
-                    'Earnings',
-                    money(overview.marginCentavos),
-                    Icons.trending_up,
-                    Theme.of(context).colorScheme.secondary,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
+              if (phone)
+                _phoneTotals([
+                  ('Stock value', money(overview.inventoryValueCentavos)),
+                  ('Owed to suppliers', money(overview.payableCentavos)),
+                  ('Earnings', money(overview.marginCentavos)),
+                ])
+              else
+                ModuleOverviewPanel(
+                  title: 'Consignment Overview',
+                  subtitle:
+                      'Your consigned stock, supplier balances, and earnings.',
+                  metrics: [
+                    ModuleOverviewMetric(
+                      'Consigned Stock Value',
+                      money(overview.inventoryValueCentavos),
+                      Icons.inventory_2_outlined,
+                      Theme.of(context).colorScheme.primary,
+                    ),
+                    ModuleOverviewMetric(
+                      'Amount Owed to Suppliers',
+                      money(overview.payableCentavos),
+                      Icons.request_quote_outlined,
+                      Theme.of(context).colorScheme.error,
+                    ),
+                    ModuleOverviewMetric(
+                      'Earnings',
+                      money(overview.marginCentavos),
+                      Icons.trending_up,
+                      Theme.of(context).colorScheme.secondary,
+                    ),
+                  ],
+                ),
+              SizedBox(height: phone ? 8 : 16),
               LayoutBuilder(
                 builder: (context, constraints) => Wrap(
                   spacing: 12,
-                  runSpacing: 10,
+                  runSpacing: phone ? 0 : 10,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     SizedBox(
-                      width: constraints.maxWidth < 340
+                      width: phone || constraints.maxWidth < 340
                           ? constraints.maxWidth
                           : 340,
                       child: TextField(
@@ -851,52 +898,119 @@ class _ConsignmentScreenState extends State<ConsignmentScreen> {
                         ),
                       ),
                     ),
-                    DropdownButton<String>(
-                      isExpanded: constraints.maxWidth < 600,
-                      value: _filter,
-                      items: const [
-                        DropdownMenuItem(
-                          value: 'All',
-                          child: Text('Filter: All'),
+                    if (phone) ...[
+                      PopupMenuButton<String>(
+                        initialValue: _filter,
+                        tooltip: 'Filter suppliers',
+                        onSelected: (v) => setState(() => _filter = v),
+                        itemBuilder: (_) => [
+                          for (final v in ['All', 'Amount owed'])
+                            PopupMenuItem(value: v, child: Text(v)),
+                        ],
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 48),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.filter_list, size: 18),
+                              const SizedBox(width: 5),
+                              Flexible(
+                                child: Text(
+                                  _filter == 'All'
+                                      ? 'All suppliers'
+                                      : 'Amount owed',
+                                ),
+                              ),
+                              const Icon(Icons.arrow_drop_down),
+                            ],
+                          ),
                         ),
-                        DropdownMenuItem(
-                          value: 'Amount owed',
-                          child: Text('Amount owed'),
+                      ),
+                      PopupMenuButton<String>(
+                        initialValue: _sort,
+                        tooltip: 'Sort suppliers',
+                        onSelected: (v) => setState(() => _sort = v),
+                        itemBuilder: (_) => [
+                          for (final v in [
+                            'Name',
+                            'Amount owed',
+                            'Stock value',
+                          ])
+                            PopupMenuItem(value: v, child: Text(v)),
+                        ],
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 48),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.sort, size: 18),
+                              const SizedBox(width: 5),
+                              Flexible(child: Text(_sort)),
+                              const Icon(Icons.arrow_drop_down),
+                            ],
+                          ),
                         ),
-                      ],
-                      onChanged: (value) =>
-                          setState(() => _filter = value ?? 'All'),
-                    ),
-                    DropdownButton<String>(
-                      isExpanded: constraints.maxWidth < 600,
-                      value: _sort,
-                      items: const [
-                        DropdownMenuItem(
-                          value: 'Name',
-                          child: Text('Sort: Name'),
-                        ),
-                        DropdownMenuItem(
-                          value: 'Amount owed',
-                          child: Text('Sort: Amount owed'),
-                        ),
-                        DropdownMenuItem(
-                          value: 'Stock value',
-                          child: Text('Sort: Stock value'),
-                        ),
-                      ],
-                      onChanged: (value) =>
-                          setState(() => _sort = value ?? 'Name'),
-                    ),
+                      ),
+                    ] else ...[
+                      DropdownButton<String>(
+                        isExpanded: constraints.maxWidth < 600,
+                        value: _filter,
+                        items: const [
+                          DropdownMenuItem(
+                            value: 'All',
+                            child: Text('Filter: All'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'Amount owed',
+                            child: Text('Amount owed'),
+                          ),
+                        ],
+                        onChanged: (value) =>
+                            setState(() => _filter = value ?? 'All'),
+                      ),
+                      DropdownButton<String>(
+                        isExpanded: constraints.maxWidth < 600,
+                        value: _sort,
+                        items: const [
+                          DropdownMenuItem(
+                            value: 'Name',
+                            child: Text('Sort: Name'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'Amount owed',
+                            child: Text('Sort: Amount owed'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'Stock value',
+                            child: Text('Sort: Stock value'),
+                          ),
+                        ],
+                        onChanged: (value) =>
+                            setState(() => _sort = value ?? 'Name'),
+                      ),
+                    ],
                   ],
                 ),
               ),
-              const SizedBox(height: 16),
+              SizedBox(height: phone ? 8 : 16),
               Builder(
                 builder: (context) {
                   final restockCount = companies.fold<int>(
                     0,
                     (n, x) => n + ((x['restock_count'] as int?) ?? 0),
                   );
+                  if (phone) {
+                    return Text(
+                      restockCount == 0
+                          ? 'All products sufficiently stocked'
+                          : '$restockCount need restocking',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: restockCount == 0
+                            ? null
+                            : Theme.of(context).colorScheme.error,
+                      ),
+                    );
+                  }
                   return Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 14,
@@ -930,11 +1044,11 @@ class _ConsignmentScreenState extends State<ConsignmentScreen> {
                   );
                 },
               ),
-              const SizedBox(height: 24),
+              SizedBox(height: phone ? 4 : 24),
               LayoutBuilder(
                 builder: (context, constraints) {
                   final title = Text(
-                    'Consignment Suppliers',
+                    phone ? 'Suppliers' : 'Consignment Suppliers',
                     style: Theme.of(context).textTheme.headlineSmall,
                   );
                   final add = OutlinedButton.icon(
@@ -942,7 +1056,10 @@ class _ConsignmentScreenState extends State<ConsignmentScreen> {
                     icon: const Icon(Icons.business_outlined),
                     label: const Text('Add Supplier'),
                   );
-                  if (constraints.maxWidth < 500) {
+                  if (phone
+                      ? constraints.maxWidth <
+                            MediaQuery.textScalerOf(context).scale(14) * 19
+                      : constraints.maxWidth < 500) {
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [title, const SizedBox(height: 8), add],
@@ -968,7 +1085,7 @@ class _ConsignmentScreenState extends State<ConsignmentScreen> {
                 ),
               ...visibleCompanies.map(
                 (x) => Card(
-                  child: MediaQuery.sizeOf(context).width < 600
+                  child: phone || MediaQuery.sizeOf(context).width < 600
                       ? InkWell(
                           onTap: () => setState(() {
                             selectedConsignorId = x['id']! as int;
@@ -976,44 +1093,89 @@ class _ConsignmentScreenState extends State<ConsignmentScreen> {
                             _reload();
                           }),
                           child: Padding(
-                            padding: const EdgeInsets.all(16),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  x['name']! as String,
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .titleMedium,
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  '${x['product_count']} ${(x['product_count']! as int) == 1 ? 'product' : 'products'} • Active',
-                                ),
-                                Text(
-                                  'Stock value: ${money((x['stock_value_centavos'] as int?) ?? 0)}',
-                                ),
-                                Text(
-                                  'Last delivery: ${_shortDate(x['last_receipt_at'])}',
-                                ),
-                                Text(
-                                  'Last supplier payment: ${_shortDate(x['last_remittance_at'])}',
-                                ),
-                                const SizedBox(height: 8),
-                                Text(
-                                  'SUPPLIER PAYABLE',
-                                  style: Theme.of(context).textTheme.labelSmall,
-                                ),
-                                Text(
-                                  money(x['payable_centavos']! as int),
-                                  style: Theme.of(context).textTheme.titleMedium
-                                      ?.copyWith(
-                                        color: const Color(0xFFF39C4A),
-                                        fontWeight: FontWeight.w700,
+                            padding: EdgeInsets.all(phone ? 12 : 16),
+                            child: phone
+                                ? Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              x['name']! as String,
+                                              style: Theme.of(context)
+                                                  .textTheme
+                                                  .titleMedium,
+                                            ),
+                                          ),
+                                          const Icon(
+                                            Icons.chevron_right,
+                                            size: 20,
+                                          ),
+                                        ],
                                       ),
-                                ),
-                              ],
-                            ),
+                                      Text(
+                                        "${x['product_count']} ${x['product_count'] == 1 ? 'product' : 'products'} • Stock ${money((x['stock_value_centavos'] as int?) ?? 0)}",
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        "Amount owed  ${money(x['payable_centavos']! as int)}",
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .labelLarge,
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        "Last delivery: ${_shortDate(x['last_receipt_at'])} • Last payment: ${_shortDate(x['last_remittance_at'])}",
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .bodySmall,
+                                      ),
+                                    ],
+                                  )
+                                : Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        x['name']! as String,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .titleMedium,
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        '${x['product_count']} ${(x['product_count']! as int) == 1 ? 'product' : 'products'} • Active',
+                                      ),
+                                      Text(
+                                        'Stock value: ${money((x['stock_value_centavos'] as int?) ?? 0)}',
+                                      ),
+                                      Text(
+                                        'Last delivery: ${_shortDate(x['last_receipt_at'])}',
+                                      ),
+                                      Text(
+                                        'Last supplier payment: ${_shortDate(x['last_remittance_at'])}',
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Text(
+                                        'SUPPLIER PAYABLE',
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .labelSmall,
+                                      ),
+                                      Text(
+                                        money(x['payable_centavos']! as int),
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .titleMedium
+                                            ?.copyWith(
+                                              color: const Color(0xFFF39C4A),
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                      ),
+                                    ],
+                                  ),
                           ),
                         )
                       : ListTile(
@@ -1081,86 +1243,137 @@ class _ConsignmentScreenState extends State<ConsignmentScreen> {
         );
         return ListView(
           key: const Key('consignor-detail-list'),
-          padding: const EdgeInsets.all(20),
+          padding: EdgeInsets.all(phone ? 12 : 20),
           children: [
             Text(
               company['name']! as String,
-              style: Theme.of(context).textTheme.headlineMedium,
+              style: phone
+                  ? Theme.of(context).textTheme.headlineSmall
+                  : Theme.of(context).textTheme.headlineMedium,
             ),
             if (company['contact_details'] != null)
               Text(company['contact_details']! as String),
             if (company['default_category_name'] != null)
               Text('Default category: ${company['default_category_name']}'),
-            const SizedBox(height: 16),
-            Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              children: [
-                OutlinedButton.icon(
-                  onPressed: () => setState(() {
-                    selectedConsignorId = null;
-                    _reload();
-                  }),
-                  icon: const Icon(Icons.arrow_back),
-                  label: const Text('Company List'),
+            if (phone) ...[
+              const SizedBox(height: 8),
+              _phoneTotals([
+                ('Amount owed', money(summary.payableCentavos)),
+                (
+                  'Products in stock',
+                  "${cards.where((p) => (p['remaining']! as int) > 0).length}",
                 ),
-                FilledButton.icon(
-                  onPressed: () => _receive(addProduct: true),
-                  icon: const Icon(Icons.add),
-                  label: const Text('Add Product'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: () => _receive(),
-                  icon: const Icon(Icons.add_box),
-                  label: const Text('Receive Delivery'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: _remit,
-                  icon: const Icon(Icons.payments),
-                  label: const Text('Record Supplier Payment'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: () => _editConsignor(company),
-                  icon: const Icon(Icons.edit_outlined),
-                  label: const Text('Edit Supplier'),
-                ),
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.red.shade700,
+                ('Stock value', money(summary.inventoryValueCentavos)),
+                ('Earnings', money(summary.marginCentavos)),
+              ]),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  FilledButton.icon(
+                    onPressed: () => _receive(addProduct: true),
+                    icon: const Icon(Icons.add),
+                    label: const Text('Add Product'),
                   ),
-                  onPressed: () =>
-                      _archiveConsignor(company['name']! as String),
-                  icon: const Icon(Icons.archive_outlined),
-                  label: const Text('Archive Supplier'),
-                ),
-              ],
-            ),
-            const SizedBox(height: 20),
-            Wrap(
-              spacing: 14,
-              runSpacing: 14,
-              children: [
-                SummaryCard(
-                  label: 'Amount Owed to Supplier',
-                  value: money(summary.payableCentavos),
-                ),
-                SummaryCard(
-                  label: 'Products with Remaining Stock',
-                  value:
-                      '${cards.where((p) => (p['remaining']! as int) > 0).length}',
-                ),
-                SummaryCard(
-                  label: 'Consigned Inventory Value',
-                  value: money(summary.inventoryValueCentavos),
-                ),
-                SummaryCard(
-                  label: 'Consignment Earnings',
-                  value: money(summary.marginCentavos),
-                ),
-              ],
-            ),
-            const SizedBox(height: 24),
-            if (MediaQuery.sizeOf(context).width < 600)
+                  PopupMenuButton<VoidCallback>(
+                    tooltip: 'Supplier actions',
+                    onSelected: (action) => action(),
+                    itemBuilder: (_) => [
+                      PopupMenuItem(
+                        value: () => _receive(),
+                        child: const Text('Receive Delivery'),
+                      ),
+                      PopupMenuItem(
+                        value: _remit,
+                        child: const Text('Record Supplier Payment'),
+                      ),
+                      PopupMenuItem(
+                        value: () => _editConsignor(company),
+                        child: const Text('Edit Supplier'),
+                      ),
+                      PopupMenuItem(
+                        value: () =>
+                            _archiveConsignor(company['name']! as String),
+                        child: const Text('Archive Supplier'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+            ] else ...[
+              const SizedBox(height: 16),
+              Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: () => setState(() {
+                      selectedConsignorId = null;
+                      _reload();
+                    }),
+                    icon: const Icon(Icons.arrow_back),
+                    label: const Text('Company List'),
+                  ),
+                  FilledButton.icon(
+                    onPressed: () => _receive(addProduct: true),
+                    icon: const Icon(Icons.add),
+                    label: const Text('Add Product'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => _receive(),
+                    icon: const Icon(Icons.add_box),
+                    label: const Text('Receive Delivery'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _remit,
+                    icon: const Icon(Icons.payments),
+                    label: const Text('Record Supplier Payment'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => _editConsignor(company),
+                    icon: const Icon(Icons.edit_outlined),
+                    label: const Text('Edit Supplier'),
+                  ),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.red.shade700,
+                    ),
+                    onPressed: () =>
+                        _archiveConsignor(company['name']! as String),
+                    icon: const Icon(Icons.archive_outlined),
+                    label: const Text('Archive Supplier'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
+              Wrap(
+                spacing: 14,
+                runSpacing: 14,
+                children: [
+                  SummaryCard(
+                    label: 'Amount Owed to Supplier',
+                    value: money(summary.payableCentavos),
+                  ),
+                  SummaryCard(
+                    label: 'Products with Remaining Stock',
+                    value:
+                        '${cards.where((p) => (p['remaining']! as int) > 0).length}',
+                  ),
+                  SummaryCard(
+                    label: 'Consigned Inventory Value',
+                    value: money(summary.inventoryValueCentavos),
+                  ),
+                  SummaryCard(
+                    label: 'Consignment Earnings',
+                    value: money(summary.marginCentavos),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 24),
+            ],
+            if (phone || MediaQuery.sizeOf(context).width < 600)
               DropdownButtonFormField<int>(
                 isExpanded: true,
                 initialValue: _companyTab,

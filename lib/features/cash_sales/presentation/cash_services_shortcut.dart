@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/formatters/number_format.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/phone_theme.dart';
 import '../../../models/payment_method.dart';
 import '../../../repositories/payment_accounting_repository.dart';
 import '../../../widgets/wallet_nav_logo.dart';
@@ -15,12 +16,14 @@ typedef CashServiceAction = Future<bool?> Function(
 class CashServicesShortcut extends StatefulWidget {
   const CashServicesShortcut({
     super.key,
+    this.inline = false,
     required this.gcash,
     required this.maya,
     required this.onService,
     required this.onHistory,
   });
 
+  final bool inline;
   final PaymentAccountingRepository gcash;
   final PaymentAccountingRepository maya;
   final CashServiceAction onService;
@@ -64,6 +67,29 @@ class _CashServicesShortcutState extends State<CashServicesShortcut> {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    if (widget.inline) {
+      return FilledButton.tonalIcon(
+        key: const ValueKey('cash-services-launcher'),
+        onPressed: _opening ? null : _open,
+        style: FilledButton.styleFrom(
+          foregroundColor: colors.onPrimaryContainer,
+          backgroundColor: colors.primaryContainer,
+          minimumSize: const Size(0, 34),
+          tapTargetSize: MaterialTapTargetSize.padded,
+          textStyle: const TextStyle(
+            fontFamily: 'Inter',
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
+        icon: const Icon(Icons.account_balance_wallet_outlined, size: 17),
+        label: const Text('Cash Services'),
+      );
+    }
     return Semantics(
       button: true,
       label: 'Cash Services',
@@ -143,7 +169,7 @@ class _CashServicesSheetState extends State<_CashServicesSheet> {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final wide = MediaQuery.sizeOf(context).width >= 900;
+    final wide = !PhoneTheme.isPhone(context);
     return SafeArea(
       top: false,
       child: ConstrainedBox(
@@ -207,7 +233,7 @@ class _CashServicesSheetState extends State<_CashServicesSheet> {
                 label: const Text('View Service History'),
                 style: OutlinedButton.styleFrom(
                   minimumSize: const Size.fromHeight(48),
-                  foregroundColor: colors.primary,
+                  foregroundColor: wide ? colors.primary : colors.onSurface,
                 ),
               ),
             ],
@@ -302,14 +328,22 @@ class _CashServicesSheetState extends State<_CashServicesSheet> {
     IconData icon,
   ) {
     final colors = Theme.of(context).colorScheme;
+    final phone = PhoneTheme.isPhone(context);
+    final cashIn = phone && type == 'CASH_IN';
+    final foreground = !phone
+        ? colors.primary
+        : cashIn
+        ? colors.onPrimary
+        : colors.onPrimaryContainer;
     return FilledButton.tonalIcon(
       key: ValueKey('cash-services-${provider.dbValue}-$type'),
       onPressed: _leaving ? null : () => _choose(provider, type),
       style: FilledButton.styleFrom(
         padding: const EdgeInsets.symmetric(horizontal: 5),
         minimumSize: const Size.fromHeight(48),
-        backgroundColor: colors.primaryContainer,
-        foregroundColor: colors.primary,
+        backgroundColor: cashIn ? colors.primary : colors.primaryContainer,
+        foregroundColor: foreground,
+        iconColor: phone ? foreground : null,
       ),
       icon: Icon(icon, size: 18),
       label: FittedBox(fit: BoxFit.scaleDown, child: Text(label)),

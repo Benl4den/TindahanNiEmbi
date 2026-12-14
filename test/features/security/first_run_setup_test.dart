@@ -75,7 +75,7 @@ void main() {
       _assetImage('assets/branding/tindasari_storefront_clean.png'),
       findsOneWidget,
     );
-    expect(find.text('Welcome back!'), findsNothing);
+    expect(find.textContaining('Welcome back,'), findsNothing);
     await tester.tap(find.text('Get Started'));
     await tester.pumpAndSettle();
     expect(find.text('Set up your tindahan'), findsOneWidget);
@@ -173,7 +173,7 @@ void main() {
     );
 
     await _launch(tester, AuthService(db), key: const ValueKey('restarted'));
-    expect(find.text('Welcome back!'), findsOneWidget);
+    expect(find.textContaining('Welcome back,'), findsOneWidget);
     expect(find.text('Get Started'), findsNothing);
     expect(tester.takeException(), isNull);
   });
@@ -199,7 +199,7 @@ void main() {
     expect(find.text('Test Dashboard'), findsNothing);
     await tester.runAsync(() => auth.setPin(UserRole.owner, '2468'));
     await _launch(tester, auth, key: const ValueKey('pin-saved-restart'));
-    expect(find.text('Welcome back!'), findsOneWidget);
+    expect(find.textContaining('Welcome back,'), findsOneWidget);
     expect(find.text('Test Dashboard'), findsNothing);
     for (final digit in ['2', '4', '6', '8']) {
       await tester.tap(find.text(digit));
@@ -236,7 +236,7 @@ void main() {
     final auth = AuthService(db!);
     await tester.runAsync(() => auth.setPin(UserRole.owner, '1111'));
     await _launch(tester, auth);
-    expect(find.text('Welcome back!'), findsOneWidget);
+    expect(find.textContaining('Welcome back,'), findsOneWidget);
     expect(find.text('Get Started'), findsNothing);
     expect(
       await tester.runAsync(() => SettingsService(db).storeName),

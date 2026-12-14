@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/theme/phone_theme.dart';
+
 import '../../../core/constants/app_strings.dart';
 import '../../../core/formatters/number_format.dart';
 import '../../../models/product.dart';
@@ -387,7 +389,15 @@ class _ProductsScreenState extends State<ProductsScreen> {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
       title: const Text(AppStrings.products),
-      actions: const [HelpButton(topic: HelpTopicId.products)],
+      actions: [
+        if (PhoneTheme.isPhone(context))
+          IconButton.filledTonal(
+            tooltip: AppStrings.addProduct,
+            onPressed: _form,
+            icon: const Icon(Icons.add),
+          ),
+        const HelpButton(topic: HelpTopicId.products),
+      ],
     ),
     body: SafeArea(
       child: CustomScrollView(
@@ -395,7 +405,11 @@ class _ProductsScreenState extends State<ProductsScreen> {
           SliverToBoxAdapter(
             child: Padding(
               padding: EdgeInsets.all(
-                MediaQuery.sizeOf(context).width < 600 ? 16 : 20,
+                PhoneTheme.isPhone(context)
+                    ? 10
+                    : MediaQuery.sizeOf(context).width < 600
+                    ? 16
+                    : 20,
               ),
               child: LayoutBuilder(
                 builder: (context, constraints) {
@@ -415,30 +429,45 @@ class _ProductsScreenState extends State<ProductsScreen> {
                     ),
                     onChanged: _searchNow,
                   );
-                  final archive = ToggleButtons(
-                    isSelected: [
-                      archiveFilter == 'ACTIVE',
-                      archiveFilter == 'ARCHIVED',
-                    ],
-                    onPressed: (index) =>
-                        _setArchiveFilter(index == 0 ? 'ACTIVE' : 'ARCHIVED'),
-                    borderRadius: BorderRadius.circular(10),
-                    constraints: const BoxConstraints(minHeight: 48),
-                    children: [
-                      Padding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: constraints.maxWidth < 320 ? 8 : 12,
-                        ),
-                        child: const Text('Active'),
-                      ),
-                      Padding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: constraints.maxWidth < 320 ? 8 : 12,
-                        ),
-                        child: const Text('Archived'),
-                      ),
-                    ],
-                  );
+                  final archive = PhoneTheme.isPhone(context)
+                      ? Wrap(
+                          spacing: 4,
+                          children: [
+                            for (final label in const ['Active', 'Archived'])
+                              ChoiceChip(
+                                label: Text(label),
+                                showCheckmark: false,
+                                selected: archiveFilter == label.toUpperCase(),
+                                onSelected: (_) =>
+                                    _setArchiveFilter(label.toUpperCase()),
+                              ),
+                          ],
+                        )
+                      : ToggleButtons(
+                          isSelected: [
+                            archiveFilter == 'ACTIVE',
+                            archiveFilter == 'ARCHIVED',
+                          ],
+                          onPressed: (index) => _setArchiveFilter(
+                            index == 0 ? 'ACTIVE' : 'ARCHIVED',
+                          ),
+                          borderRadius: BorderRadius.circular(10),
+                          constraints: const BoxConstraints(minHeight: 48),
+                          children: [
+                            Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: constraints.maxWidth < 320 ? 8 : 12,
+                              ),
+                              child: const Text('Active'),
+                            ),
+                            Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: constraints.maxWidth < 320 ? 8 : 12,
+                              ),
+                              child: const Text('Archived'),
+                            ),
+                          ],
+                        );
                   final filters = OutlinedButton.icon(
                     onPressed: _filterSort,
                     icon: const Icon(Icons.tune),
@@ -525,6 +554,49 @@ class _ProductsScreenState extends State<ProductsScreen> {
                   ),
                 );
               }
+              ProductCard card(BuildContext _, int index) => ProductCard(
+                compact: PhoneTheme.isPhone(context),
+                product: products[index],
+                categoryName: categories
+                    .where((c) => c.id == products[index].categoryId)
+                    .map((c) => c.name)
+                    .firstOrNull,
+                inventoryGroups: groups[products[index].id] ?? const [],
+                onDetails: () => _details(products[index]),
+                onEdit: () => _form(products[index]),
+                onArchive: () => _archive(products[index]),
+                onRestore: () => _restore(products[index]),
+              );
+              if (PhoneTheme.isPhone(context)) {
+                return SliverLayoutBuilder(
+                  builder: (_, box) {
+                    final scale =
+                        MediaQuery.textScalerOf(context).scale(13) / 13;
+                    // Leave room for the image and menu even when text grows.
+                    final height =
+                        ((box.viewportMainAxisExtent -
+                                    box.precedingScrollExtent -
+                                    16) /
+                                2)
+                            .clamp(128.0, 184.0);
+                    return SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(10, 0, 10, 16),
+                      sliver: SliverGrid.builder(
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 3,
+                          crossAxisSpacing: 8,
+                          mainAxisSpacing: 8,
+                          mainAxisExtent:
+                              height +
+                              74 * (scale - 1).clamp(0.0, double.infinity),
+                        ),
+                        itemCount: products.length,
+                        itemBuilder: card,
+                      ),
+                    );
+                  },
+                );
+              }
               final width = MediaQuery.sizeOf(context).width;
               return SliverPadding(
                 padding: EdgeInsets.fromLTRB(
@@ -541,18 +613,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
                     spacing: 16,
                   ),
                   itemCount: products.length,
-                  itemBuilder: (_, index) => ProductCard(
-                    product: products[index],
-                    categoryName: categories
-                        .where((c) => c.id == products[index].categoryId)
-                        .map((c) => c.name)
-                        .firstOrNull,
-                    inventoryGroups: groups[products[index].id] ?? const [],
-                    onDetails: () => _details(products[index]),
-                    onEdit: () => _form(products[index]),
-                    onArchive: () => _archive(products[index]),
-                    onRestore: () => _restore(products[index]),
-                  ),
+                  itemBuilder: card,
                 ),
               );
             },
@@ -560,21 +621,23 @@ class _ProductsScreenState extends State<ProductsScreen> {
         ],
       ),
     ),
-    floatingActionButton: FutureBuilder<List<Product>>(
-      future: _products,
-      builder: (_, snapshot) {
-        if (snapshot.hasData &&
-            _search.text.trim().isEmpty &&
-            _visibleProducts(snapshot.data!).isEmpty) {
-          return const SizedBox.shrink();
-        }
-        return FloatingActionButton.extended(
-          onPressed: _form,
-          icon: const Icon(Icons.add, size: 30),
-          label: const Text(AppStrings.addProduct),
-        );
-      },
-    ),
+    floatingActionButton: PhoneTheme.isPhone(context)
+        ? null
+        : FutureBuilder<List<Product>>(
+            future: _products,
+            builder: (_, snapshot) {
+              if (snapshot.hasData &&
+                  _search.text.trim().isEmpty &&
+                  _visibleProducts(snapshot.data!).isEmpty) {
+                return const SizedBox.shrink();
+              }
+              return FloatingActionButton.extended(
+                onPressed: _form,
+                icon: const Icon(Icons.add, size: 30),
+                label: const Text(AppStrings.addProduct),
+              );
+            },
+          ),
   );
 
   int get _activeFilters =>

@@ -1,3 +1,4 @@
+import 'package:tindahan_ni_embi/core/theme/phone_theme.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/formatters/display_labels.dart';
@@ -455,8 +456,8 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
                     ),
                     Text(
                       _money(entry.amountCentavos),
-                      style: const TextStyle(
-                        fontSize: 22,
+                      style: TextStyle(
+                        fontSize: PhoneTheme.isPhone(context) ? 17 : 22,
                         fontWeight: FontWeight.w700,
                       ),
                     ),

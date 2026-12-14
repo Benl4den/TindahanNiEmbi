@@ -60,6 +60,20 @@ class SettingsService {
   Future<String> get storeName async =>
       await savedStoreName ?? fallbackStoreName;
 
+  Future<bool> get dashboardAmountsHidden async {
+    final rows = await db.query(
+      'app_settings',
+      columns: ['value'],
+      where: 'key = ?',
+      whereArgs: ['dashboard_amounts_hidden'],
+      limit: 1,
+    );
+    return rows.isNotEmpty && rows.single['value'] == '1';
+  }
+
+  Future<void> setDashboardAmountsHidden(bool hidden) =>
+      _writeSetting(db, 'dashboard_amounts_hidden', hidden ? '1' : '0');
+
   Future<StoreProfile> get storeProfile async {
     final rows = await db.query(
       'app_settings',

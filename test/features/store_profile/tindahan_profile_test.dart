@@ -173,7 +173,7 @@ void main() {
         ),
       );
       await _flush(tester);
-      expect(find.text('Updated Store'), findsOneWidget);
+      expect(find.text('Good day, Maria!'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

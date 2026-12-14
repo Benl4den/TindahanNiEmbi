@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:tindahan_ni_embi/core/theme/app_theme.dart';
+import 'package:tindahan_ni_embi/core/theme/phone_theme.dart';
 import 'package:tindahan_ni_embi/database/app_database.dart';
 import 'package:tindahan_ni_embi/features/cash_sales/presentation/cash_sale_screen.dart';
 import 'package:tindahan_ni_embi/features/cash_sales/presentation/cash_services_shortcut.dart';
@@ -29,8 +30,136 @@ Product _coffee() {
   );
 }
 
+void _checkPhoneContrast(WidgetTester tester, ThemeData theme) {
+  for (final key in [
+    for (final wallet in ['GCASH', 'MAYA'])
+      for (final type in ['CASH_IN', 'CASH_OUT']) 'cash-services-$wallet-$type',
+    'cash-services-history',
+  ]) {
+    final button = find.byKey(ValueKey(key));
+    final text = tester.element(
+      find.descendant(of: button, matching: find.byType(Text)),
+    );
+    final icon = tester.element(
+      find.descendant(of: button, matching: find.byType(Icon)),
+    );
+    final background = key == 'cash-services-history'
+        ? theme.bottomSheetTheme.backgroundColor!
+        : tester
+              .widget<Material>(
+                find.descendant(of: button, matching: find.byType(Material)),
+              )
+              .color!;
+    for (final foreground in [
+      DefaultTextStyle.of(text).style.color!,
+      IconTheme.of(icon).color!,
+    ]) {
+      final levels = [
+        background.computeLuminance(),
+        foreground.computeLuminance(),
+      ]..sort();
+      expect(
+        (levels.last + .05) / (levels.first + .05),
+        greaterThanOrEqualTo(4.5),
+        reason: key,
+      );
+    }
+  }
+}
+
 void main() {
   sqfliteFfiInit();
+
+  testWidgets(
+    'phone catalog adapts, filters popular products and adjusts quantities',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final now = DateTime.utc(2026);
+      final products = [
+        _coffee(),
+        Product(
+          id: 2,
+          categoryId: 1,
+          name: 'Long product name for narrow screens',
+          photoPath: '',
+          purchasePriceCentavos: 200,
+          sellingPriceCentavos: 300,
+          currentQuantity: 1,
+          minimumStockLevel: 2,
+          isArchived: false,
+          createdAt: now,
+          updatedAt: now,
+        ),
+      ];
+      for (final size in [
+        const Size(280, 568),
+        const Size(320, 640),
+        const Size(360, 640),
+        const Size(430, 932),
+        const Size(844, 390),
+      ]) {
+        tester.view.physicalSize = size;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.light,
+            home: MediaQuery(
+              data: MediaQueryData(
+                size: size,
+                textScaler: TextScaler.linear(size.width == 280 ? 1.5 : 1),
+              ),
+              child: Scaffold(
+                body: CashSaleScreen(
+                  embedded: true,
+                  phoneShell: true,
+                  products: products,
+                  frequentProductIds: const [1],
+                  saveSale: (_) async => 1,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        if (size.width == 360) {
+          expect(
+            tester.getTopLeft(find.byType(Card).first).dy,
+            tester.getTopLeft(find.byType(Card).last).dy,
+          );
+          expect(
+            tester.getSize(find.byType(Card).first).height,
+            lessThanOrEqualTo(160),
+          );
+          expect(
+            tester.getSize(find.byType(TextField)).height,
+            lessThanOrEqualTo(48),
+          );
+          expect(
+            tester.getSize(find.byTooltip('Add Coffee')).height,
+            greaterThanOrEqualTo(48),
+          );
+          await tester.tap(find.text('Popular'));
+          await tester.pumpAndSettle();
+          expect(find.text(products.last.name), findsNothing);
+          await tester.tap(find.byTooltip('Add Coffee'));
+          await tester.pumpAndSettle();
+          expect(find.text('View Cart'), findsOneWidget);
+          await tester.tap(find.byTooltip('Add Coffee'));
+          await tester.pumpAndSettle();
+          expect(find.text('₱30.00'), findsOneWidget);
+          for (var i = 0; i < 2; i++) {
+            await tester.tap(find.byTooltip('Remove one Coffee'));
+            await tester.pumpAndSettle();
+          }
+          expect(find.text('View Cart'), findsNothing);
+          await tester.tap(find.text('All'));
+          await tester.pumpAndSettle();
+        }
+      }
+    },
+  );
 
   testWidgets(
     'Cash Services shortcut reads both balances and preserves an active cart',
@@ -71,12 +200,15 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.light,
+          builder: PhoneTheme.wrap,
           home: Scaffold(
             body: CashSaleScreen(
               embedded: true,
+              phoneShell: true,
               products: [_coffee()],
               saveSale: (_) async => ++productSales,
               cashServicesLauncher: CashServicesShortcut(
+                inline: true,
                 gcash: gcash,
                 maya: maya,
                 onService: (provider, type) async {
@@ -128,6 +260,7 @@ void main() {
         () async => Future<void>.delayed(const Duration(milliseconds: 120)),
       );
       await tester.pump();
+      _checkPhoneContrast(tester, AppTheme.light);
       expect(find.text('Balance: ₱3,500.00'), findsOneWidget);
       expect(find.text('Balance: ₱1,850.00'), findsOneWidget);
       for (final provider in [PaymentMethod.gcash, PaymentMethod.maya]) {
@@ -202,6 +335,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.dark,
+        builder: PhoneTheme.wrap,
         home: Scaffold(
           body: CashSaleScreen(
             embedded: true,
@@ -268,6 +402,7 @@ void main() {
         findsOneWidget,
       );
       expect(tester.takeException(), isNull);
+      _checkPhoneContrast(tester, AppTheme.dark);
       tester.state<NavigatorState>(find.byType(Navigator)).pop();
       await tester.pumpAndSettle();
     }

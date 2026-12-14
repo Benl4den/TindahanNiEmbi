@@ -1,6 +1,9 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+
+import '../core/theme/phone_theme.dart';
+
 import 'package:flutter/rendering.dart';
 
 /// Balances complete groups and matches each row to its tallest natural card.
@@ -31,6 +34,14 @@ class BalancedCardGrid extends StatelessWidget {
           .clamp(1, children.length);
       while (columns > 1 && children.length % columns != 0) {
         columns--;
+      }
+      // A single phone card can take its natural height as text wraps.
+      if (columns == 1 && PhoneTheme.isPhone(context)) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 10,
+          children: children,
+        );
       }
       return Column(
         mainAxisSize: MainAxisSize.min,

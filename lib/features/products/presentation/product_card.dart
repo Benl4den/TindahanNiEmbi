@@ -15,8 +15,10 @@ class ProductCard extends StatelessWidget {
     required this.onArchive,
     this.onRestore,
     this.categoryName,
+    this.compact = false,
     this.inventoryGroups = const [],
   });
+  final bool compact;
   final Product product;
   final VoidCallback onDetails;
   final VoidCallback onEdit;
@@ -48,6 +50,7 @@ class ProductCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (compact) return _phoneCard(context);
     final warning = product.stockStatus != ProductStockStatus.inStock;
     return Card(
       clipBehavior: Clip.antiAlias,
@@ -116,6 +119,136 @@ class ProductCard extends StatelessWidget {
                         ),
                       ],
                     ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _phoneCard(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final stockColor = switch (product.stockStatus) {
+      ProductStockStatus.outOfStock => colors.error,
+      ProductStockStatus.lowStock =>
+        Theme.of(context).brightness == Brightness.dark
+            ? Colors.orange.shade200
+            : Colors.orange.shade900,
+      ProductStockStatus.inStock => colors.onSurfaceVariant,
+    };
+    final price = standardMoney(product.sellingPriceCentavos);
+    return Card(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onDetails,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  ProductImage(path: product.photoPath),
+                  Positioned(
+                    right: 0,
+                    top: 0,
+                    child: PopupMenuButton<VoidCallback>(
+                      tooltip: 'Actions for ${product.name}',
+                      icon: CircleAvatar(
+                        radius: 13,
+                        backgroundColor: colors.surface,
+                        child: Icon(
+                          Icons.more_horiz,
+                          size: 18,
+                          color: colors.onSurface,
+                        ),
+                      ),
+                      onSelected: (action) => action(),
+                      itemBuilder: (_) => [
+                        PopupMenuItem(
+                          enabled: false,
+                          child: Text(
+                            [
+                              categoryName ?? 'Uncategorized',
+                              ...inventoryGroups,
+                            ].join(' • '),
+                          ),
+                        ),
+                        PopupMenuItem(
+                          value: onDetails,
+                          child: const Text('Details'),
+                        ),
+                        if (product.isArchived)
+                          PopupMenuItem(
+                            value: onRestore,
+                            child: const Text('Restore Product'),
+                          )
+                        else ...[
+                          PopupMenuItem(
+                            value: onEdit,
+                            child: const Text(AppStrings.edit),
+                          ),
+                          PopupMenuItem(
+                            value: onArchive,
+                            child: const Text(AppStrings.archive),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(7, 5, 7, 7),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    height:
+                        (MediaQuery.textScalerOf(context).scale(13) * 1.2)
+                            .ceilToDouble() *
+                        2,
+                    child: Text(
+                      product.name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        height: 1.2,
+                        fontWeight: FontWeight.w600,
+                        color: colors.onSurface,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    price,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      height: 1.2,
+                      fontWeight: FontWeight.bold,
+                      color: colors.primary,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    product.stockStatus == ProductStockStatus.outOfStock
+                        ? _status
+                        : '${product.stockStatus == ProductStockStatus.lowStock ? "Low · " : ""}$_stockQuantity',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.2,
+                      color: stockColor,
+                    ),
+                  ),
                 ],
               ),
             ),

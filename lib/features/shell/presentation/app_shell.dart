@@ -55,6 +55,8 @@ import '../../inventory/presentation/inventory_screen.dart';
 import '../../expenses/presentation/expenses_screen.dart';
 import '../../gcash/presentation/gcash_screen.dart';
 import '../../help/help_guide_screen.dart';
+import '../../help/help_button.dart';
+import '../../help/help_content.dart';
 import '../../operations/presentation/daily_closing_screen.dart';
 import '../../operations/presentation/integrity_screen.dart';
 import '../../operations/presentation/restock_screen.dart';
@@ -491,7 +493,7 @@ class _State extends State<AppShell> {
     if (widget.role != UserRole.owner) {
       navigation.removeWhere((target, _) => !target.staffAllowed);
     }
-    final body = _body();
+    final body = _body(wide);
     final scaffold = Scaffold(
       body: Row(
         children: [
@@ -544,38 +546,48 @@ class _State extends State<AppShell> {
               valueListenable: _phoneSaleDetailVisible,
               builder: (_, hidden, _) => hidden
                   ? const SizedBox.shrink()
-                  : NavigationBar(
-                      selectedIndex: _staffHomeSelected
-                          ? 0
-                          : selected == AppDestination.dashboard
-                          ? 0
-                          : selected == AppDestination.sales
-                          ? 1
-                          : selected == AppDestination.utang
-                          ? 2
-                          : 3,
-                      onDestinationSelected: _selectPhoneTab,
-                      destinations: const [
-                        NavigationDestination(
-                          icon: Icon(Icons.home_outlined),
-                          selectedIcon: Icon(Icons.home),
-                          label: 'Home',
+                  : DecoratedBox(
+                      position: DecorationPosition.foreground,
+                      decoration: BoxDecoration(
+                        border: Border(
+                          top: BorderSide(
+                            color: Theme.of(context).colorScheme.outlineVariant,
+                          ),
                         ),
-                        NavigationDestination(
-                          icon: Icon(Icons.point_of_sale_outlined),
-                          selectedIcon: Icon(Icons.point_of_sale),
-                          label: 'Sales',
-                        ),
-                        NavigationDestination(
-                          icon: Icon(Icons.people_alt_outlined),
-                          selectedIcon: Icon(Icons.people_alt),
-                          label: 'UTANG',
-                        ),
-                        NavigationDestination(
-                          icon: Icon(Icons.more_horiz),
-                          label: 'More',
-                        ),
-                      ],
+                      ),
+                      child: NavigationBar(
+                        selectedIndex: _staffHomeSelected
+                            ? 0
+                            : selected == AppDestination.dashboard
+                            ? 0
+                            : selected == AppDestination.sales
+                            ? 1
+                            : selected == AppDestination.utang
+                            ? 2
+                            : 3,
+                        onDestinationSelected: _selectPhoneTab,
+                        destinations: const [
+                          NavigationDestination(
+                            icon: Icon(Icons.home_outlined),
+                            selectedIcon: Icon(Icons.home),
+                            label: 'Home',
+                          ),
+                          NavigationDestination(
+                            icon: Icon(Icons.point_of_sale_outlined),
+                            selectedIcon: Icon(Icons.point_of_sale),
+                            label: 'Sales',
+                          ),
+                          NavigationDestination(
+                            icon: Icon(Icons.people_alt_outlined),
+                            selectedIcon: Icon(Icons.people_alt),
+                            label: 'UTANG',
+                          ),
+                          NavigationDestination(
+                            icon: Icon(Icons.more_horiz),
+                            label: 'More',
+                          ),
+                        ],
+                      ),
                     ),
             ),
     );
@@ -616,11 +628,12 @@ class _State extends State<AppShell> {
         initialServiceType: initialServiceType,
       );
 
-  Widget _body() => switch (selected) {
+  Widget _body(bool wide) => switch (selected) {
     AppDestination.more => _phoneMoreHub(),
     AppDestination.dashboard =>
       widget.role == UserRole.owner
           ? DashboardScreen(
+              phoneShell: !wide,
               refreshRevision: dashboardRevision,
               database: widget.database,
               navigate: (target) {
@@ -644,6 +657,7 @@ class _State extends State<AppShell> {
         return CashSaleScreen(
           key: ValueKey('sales-$salesRevision'),
           embedded: true,
+          phoneShell: !wide,
           onPhoneDetailVisibilityChanged: (visible) =>
               _phoneSaleDetailVisible.value = visible,
           products: s.data![0] as List<Product>,
@@ -661,6 +675,7 @@ class _State extends State<AppShell> {
               : null,
           drafts: SaleDraftRepository(widget.database),
           cashServicesLauncher: CashServicesShortcut(
+            inline: !wide,
             gcash: PaymentAccountingRepository(
               widget.database,
               actorRole: role,
@@ -751,6 +766,7 @@ class _State extends State<AppShell> {
             )
           : _denied(),
     AppDestination.utang => UtangCustomerScreen(
+      phoneShell: !wide,
       customers: SqliteCustomerRepository(widget.database),
       products: SqliteProductRepository(widget.database),
       utang: UtangRepository(widget.database, actorRole: role),
@@ -1195,16 +1211,14 @@ class _State extends State<AppShell> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          SizedBox(
-            height: 58,
+          const Padding(
+            padding: EdgeInsets.only(left: 12, right: 4),
             child: Row(
               children: [
-                IconButton(
-                  tooltip: 'Open More',
-                  onPressed: () => _select(AppDestination.more),
-                  icon: const Icon(Icons.menu),
+                Expanded(
+                  child: BrandLogo(horizontal: true, size: 24, nameSize: 16),
                 ),
-                const Expanded(child: BrandLogo(horizontal: true, size: 34)),
+                HelpButton(topic: HelpTopicId.cashSale),
               ],
             ),
           ),
@@ -1230,7 +1244,7 @@ class _State extends State<AppShell> {
     ) {
       if (entries.isEmpty) return const SizedBox.shrink();
       return Padding(
-        padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1262,7 +1276,7 @@ class _State extends State<AppShell> {
                       leading: Icon(
                         entries[i].$2,
                         color: colors.primary,
-                        size: 23,
+                        size: 20,
                       ),
                       title: entries[i].$4 == AppDestination.products
                           ? Text.rich(
@@ -1292,222 +1306,225 @@ class _State extends State<AppShell> {
     }
 
     return SafeArea(
-      child: Stack(
+      child: Column(
         children: [
-          ListView(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 18, 20, 2),
-                child: Text(
-                  'More',
-                  style: theme.textTheme.headlineSmall?.copyWith(
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-              if (owner)
+          Expanded(
+            child: ListView(
+              children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 18, 16, 0),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'YOUR TINDAHAN',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          fontWeight: FontWeight.w800,
-                          color: colors.primary,
-                          letterSpacing: .4,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Material(
-                        color: colors.primaryContainer.withValues(alpha: .45),
-                        borderRadius: BorderRadius.circular(16),
-                        child: ListTile(
-                          key: const ValueKey('more-tindahan-profile'),
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 3,
-                          ),
-                          leading: Container(
-                            width: 42,
-                            height: 42,
-                            decoration: BoxDecoration(
-                              color: colors.primary,
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Icon(
-                              Icons.storefront_outlined,
-                              color: colors.onPrimary,
-                            ),
-                          ),
-                          title: const Text('Tindahan Profile'),
-                          subtitle: const Text(
-                            'View and edit your store details',
-                          ),
-                          trailing: const Icon(Icons.chevron_right),
-                          onTap: () => openPage(
-                            TindahanProfileScreen(
-                              settings: SettingsService(widget.database),
-                            ),
+                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 2),
+                  child: Text(
+                    'More',
+                    style: theme.textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                if (owner)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'YOUR TINDAHAN',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            color: colors.primary,
+                            letterSpacing: .4,
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                ),
-              group('STORE MANAGEMENT', [
-                if (owner)
-                  (
-                    'Products',
-                    Icons.inventory_2_outlined,
-                    () => _select(AppDestination.products),
-                    AppDestination.products,
-                  ),
-                (
-                  'Inventory',
-                  Icons.inventory_outlined,
-                  () => _select(AppDestination.inventory),
-                  AppDestination.inventory,
-                ),
-                (
-                  'Restock',
-                  Icons.add_shopping_cart,
-                  () => _select(AppDestination.restock),
-                  AppDestination.restock,
-                ),
-                if (owner)
-                  (
-                    'Categories',
-                    Icons.category_outlined,
-                    () => openPage(
-                      CategoriesScreen(
-                        repository: SqliteCategoryRepository(widget.database),
-                      ),
+                        const SizedBox(height: 8),
+                        Material(
+                          color: colors.primaryContainer.withValues(alpha: .45),
+                          borderRadius: BorderRadius.circular(16),
+                          child: ListTile(
+                            key: const ValueKey('more-tindahan-profile'),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 3,
+                            ),
+                            leading: Container(
+                              width: 42,
+                              height: 42,
+                              decoration: BoxDecoration(
+                                color: colors.primary,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Icon(
+                                Icons.storefront_outlined,
+                                color: colors.onPrimary,
+                              ),
+                            ),
+                            title: const Text('Tindahan Profile'),
+                            subtitle: const Text(
+                              'View and edit your store details',
+                            ),
+                            trailing: const Icon(Icons.chevron_right),
+                            onTap: () => openPage(
+                              TindahanProfileScreen(
+                                settings: SettingsService(widget.database),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
+                  ),
+                group('STORE MANAGEMENT', [
+                  if (owner)
+                    (
+                      'Products',
+                      Icons.inventory_2_outlined,
+                      () => _select(AppDestination.products),
+                      AppDestination.products,
+                    ),
+                  (
+                    'Restock',
+                    Icons.add_shopping_cart,
+                    () => _select(AppDestination.restock),
+                    AppDestination.restock,
+                  ),
+                  (
+                    'Inventory',
+                    Icons.inventory_outlined,
+                    () => _select(AppDestination.inventory),
+                    AppDestination.inventory,
+                  ),
+                  if (owner)
+                    (
+                      'Categories',
+                      Icons.category_outlined,
+                      () => openPage(
+                        CategoriesScreen(
+                          repository: SqliteCategoryRepository(widget.database),
+                        ),
+                      ),
+                      null,
+                    ),
+                  if (owner)
+                    (
+                      'Supplier Contacts',
+                      Icons.contact_phone_outlined,
+                      () => _select(AppDestination.supplierContacts),
+                      AppDestination.supplierContacts,
+                    ),
+                ]),
+                group('MONEY', [
+                  (
+                    'Expenses',
+                    Icons.receipt_long_outlined,
+                    () => _select(AppDestination.expenses),
+                    AppDestination.expenses,
+                  ),
+                  (
+                    'GCash',
+                    Icons.account_balance_wallet_outlined,
+                    () => _select(AppDestination.gcashServices),
+                    AppDestination.gcashServices,
+                  ),
+                  (
+                    'Maya',
+                    Icons.account_balance_wallet_outlined,
+                    () => _select(AppDestination.mayaServices),
+                    AppDestination.mayaServices,
+                  ),
+                  if (owner)
+                    (
+                      '5/6 Loan Management',
+                      Icons.account_balance_outlined,
+                      () => _select(AppDestination.loanManagement),
+                      AppDestination.loanManagement,
+                    ),
+                ]),
+                group('RECORDS & INSIGHTS', [
+                  (
+                    'Transaction History',
+                    Icons.history,
+                    () => _select(AppDestination.transactionHistory),
+                    AppDestination.transactionHistory,
+                  ),
+                  if (owner)
+                    (
+                      'Daily Closing',
+                      Icons.today_outlined,
+                      () => _select(AppDestination.dailyClosing),
+                      AppDestination.dailyClosing,
+                    ),
+                  if (owner)
+                    (
+                      'Reports',
+                      Icons.assessment_outlined,
+                      () => _select(AppDestination.reports),
+                      AppDestination.reports,
+                    ),
+                  if (owner)
+                    (
+                      'Activity Logs',
+                      Icons.history_toggle_off_outlined,
+                      () => openPage(
+                        ActivityLogsScreen(
+                          repository: ActivityLogRepository(widget.database),
+                        ),
+                      ),
+                      null,
+                    ),
+                  if (owner)
+                    (
+                      'Staff Activity Summary',
+                      Icons.groups_2_outlined,
+                      () => openPage(
+                        StaffActivityScreen(
+                          repository: StaffActivityRepository(widget.database),
+                        ),
+                      ),
+                      null,
+                    ),
+                ]),
+                group('ADVANCED MANAGEMENT', [
+                  if (owner)
+                    (
+                      'Managed Brands',
+                      Icons.sell_outlined,
+                      () => _select(AppDestination.managedBrands),
+                      AppDestination.managedBrands,
+                    ),
+                  if (owner)
+                    (
+                      'Consignment',
+                      Icons.handshake_outlined,
+                      () => _select(AppDestination.consignment),
+                      AppDestination.consignment,
+                    ),
+                ]),
+                group('SYSTEM', [
+                  (
+                    'Settings',
+                    Icons.settings_outlined,
+                    () => _select(AppDestination.settings),
+                    AppDestination.settings,
+                  ),
+                  (
+                    'Help & Guide',
+                    Icons.help_outline,
+                    () => openPage(const HelpGuideScreen()),
                     null,
                   ),
-                if (owner)
-                  (
-                    'Supplier Contacts',
-                    Icons.contact_phone_outlined,
-                    () => _select(AppDestination.supplierContacts),
-                    AppDestination.supplierContacts,
-                  ),
-              ]),
-              group('MONEY', [
-                (
-                  'Expenses',
-                  Icons.receipt_long_outlined,
-                  () => _select(AppDestination.expenses),
-                  AppDestination.expenses,
-                ),
-                (
-                  'GCash',
-                  Icons.account_balance_wallet_outlined,
-                  () => _select(AppDestination.gcashServices),
-                  AppDestination.gcashServices,
-                ),
-                (
-                  'Maya',
-                  Icons.account_balance_wallet_outlined,
-                  () => _select(AppDestination.mayaServices),
-                  AppDestination.mayaServices,
-                ),
-                if (owner)
-                  (
-                    '5/6 Loan Management',
-                    Icons.account_balance_outlined,
-                    () => _select(AppDestination.loanManagement),
-                    AppDestination.loanManagement,
-                  ),
-              ]),
-              group('RECORDS & INSIGHTS', [
-                (
-                  'Transaction History',
-                  Icons.history,
-                  () => _select(AppDestination.transactionHistory),
-                  AppDestination.transactionHistory,
-                ),
-                if (owner)
-                  (
-                    'Daily Closing',
-                    Icons.today_outlined,
-                    () => _select(AppDestination.dailyClosing),
-                    AppDestination.dailyClosing,
-                  ),
-                if (owner)
-                  (
-                    'Reports',
-                    Icons.assessment_outlined,
-                    () => _select(AppDestination.reports),
-                    AppDestination.reports,
-                  ),
-                if (owner)
-                  (
-                    'Activity Logs',
-                    Icons.history_toggle_off_outlined,
-                    () => openPage(
-                      ActivityLogsScreen(
-                        repository: ActivityLogRepository(widget.database),
-                      ),
-                    ),
-                    null,
-                  ),
-                if (owner)
-                  (
-                    'Staff Activity Summary',
-                    Icons.groups_2_outlined,
-                    () => openPage(
-                      StaffActivityScreen(
-                        repository: StaffActivityRepository(widget.database),
-                      ),
-                    ),
-                    null,
-                  ),
-              ]),
-              group('ADVANCED MANAGEMENT', [
-                if (owner)
-                  (
-                    'Managed Brands',
-                    Icons.sell_outlined,
-                    () => _select(AppDestination.managedBrands),
-                    AppDestination.managedBrands,
-                  ),
-                if (owner)
-                  (
-                    'Consignment',
-                    Icons.handshake_outlined,
-                    () => _select(AppDestination.consignment),
-                    AppDestination.consignment,
-                  ),
-              ]),
-              group('SYSTEM', [
-                (
-                  'Settings',
-                  Icons.settings_outlined,
-                  () => _select(AppDestination.settings),
-                  AppDestination.settings,
-                ),
-                (
-                  'Help & Guide',
-                  Icons.help_outline,
-                  () => openPage(const HelpGuideScreen()),
-                  null,
-                ),
-              ]),
-              const SizedBox(height: 96),
-            ],
+                ]),
+                const SizedBox(height: 8),
+              ],
+            ),
           ),
-          Positioned(
-            right: 16,
-            bottom: 16,
-            child: FloatingActionButton.extended(
-              key: const ValueKey('more-lock-app'),
-              heroTag: 'more-lock-app',
-              onPressed: widget.lock,
-              icon: const Icon(Icons.lock_outline),
-              label: const Text('Lock App'),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            child: SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                key: const ValueKey('more-lock-app'),
+                onPressed: widget.lock,
+                icon: const Icon(Icons.lock_outline),
+                label: const Text('Lock App'),
+              ),
             ),
           ),
         ],

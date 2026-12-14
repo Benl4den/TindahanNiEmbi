@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../core/theme/phone_theme.dart';
+
 class StoreOverviewPanel extends StatelessWidget {
   const StoreOverviewPanel({
     super.key,
@@ -29,7 +31,9 @@ class StoreOverviewPanel extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            padding: PhoneTheme.isPhone(context)
+                ? const EdgeInsets.symmetric(horizontal: 12, vertical: 8)
+                : const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             decoration: BoxDecoration(
               color: color.withValues(alpha: .08),
               borderRadius: const BorderRadius.vertical(
@@ -51,7 +55,9 @@ class StoreOverviewPanel extends StatelessWidget {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+            padding: PhoneTheme.isPhone(context)
+                ? const EdgeInsets.fromLTRB(12, 4, 12, 10)
+                : const EdgeInsets.fromLTRB(16, 4, 16, 16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize: MainAxisSize.min,
@@ -77,7 +83,9 @@ class StoreValueRow extends StatelessWidget {
   final bool strong;
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 7),
+    padding: PhoneTheme.isPhone(context)
+        ? const EdgeInsets.symmetric(vertical: 4)
+        : const EdgeInsets.symmetric(vertical: 7),
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

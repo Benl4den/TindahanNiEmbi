@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import '../../../core/theme/phone_theme.dart';
+
 import 'package:flutter/services.dart';
 
 import '../../../widgets/product_image.dart';
@@ -988,7 +991,16 @@ class _InventoryScreenState extends State<InventoryScreen> {
                 ),
               ),
               child: LayoutBuilder(
-                builder: (_, box) => box.maxWidth >= 850
+                builder: (_, box) => PhoneTheme.isPhone(context)
+                    ? _phoneInventory(
+                        product: p,
+                        value: value,
+                        owned: ownedIds.contains(p.id),
+                        status: statusLabel,
+                        out: out,
+                        low: low,
+                      )
+                    : box.maxWidth >= 850
                     ? _wideProductRow(
                         p,
                         value,
@@ -1057,6 +1069,97 @@ class _InventoryScreenState extends State<InventoryScreen> {
     ),
   );
 
+  Widget _phoneInventory({
+    required Product product,
+    required OwnedInventoryProductValue? value,
+    required bool owned,
+    required String status,
+    required bool out,
+    required bool low,
+  }) {
+    final theme = Theme.of(context);
+    final color = out
+        ? theme.colorScheme.error
+        : low
+        ? (theme.brightness == Brightness.dark
+              ? Colors.orange.shade200
+              : Colors.orange.shade900)
+        : theme.colorScheme.primary;
+    Widget metric(String label, int amount, {bool strong = false}) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        children: [
+          Expanded(child: Text(label, style: theme.textTheme.bodySmall)),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              standardMoney(amount),
+              textAlign: TextAlign.end,
+              style: theme.textTheme.labelLarge?.copyWith(
+                fontWeight: strong ? FontWeight.bold : FontWeight.w500,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(child: _productIdentity(product, owned)),
+              _productMenu(product, owned: owned),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: .10),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    productQuantityText(product, product.currentQuantity),
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+                Flexible(
+                  child: Text(
+                    status,
+                    textAlign: TextAlign.end,
+                    style: theme.textTheme.labelLarge?.copyWith(color: color),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 6),
+          if (value == null)
+            const Text(
+              'Supplier-owned stock • excluded from owned inventory values',
+            )
+          else ...[
+            metric('Current Stock Cost', value.currentStockCostCentavos),
+            metric('Potential Sales Value', value.potentialSalesValueCentavos),
+            metric(
+              'Potential Gross Profit',
+              value.potentialGrossProfitCentavos,
+              strong: true,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _compactProductCard(
     Product product,
     OwnedInventoryProductValue? value,
@@ -1119,12 +1222,12 @@ class _InventoryScreenState extends State<InventoryScreen> {
           image: true,
           label: '${product.name} product image',
           child: SizedBox(
-            width: 72,
-            height: 72,
+            width: PhoneTheme.isPhone(context) ? 48 : 72,
+            height: PhoneTheme.isPhone(context) ? 48 : 72,
             child: ProductImage(path: product.photoPath, borderRadius: 12),
           ),
         ),
-        const SizedBox(width: 14),
+        SizedBox(width: PhoneTheme.isPhone(context) ? 10 : 14),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,

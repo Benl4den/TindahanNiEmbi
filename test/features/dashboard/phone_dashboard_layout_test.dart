@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:tindahan_ni_embi/core/formatters/number_format.dart';
 import 'package:tindahan_ni_embi/core/theme/app_theme.dart';
+import 'package:tindahan_ni_embi/core/theme/phone_theme.dart';
+import 'package:tindahan_ni_embi/features/dashboard/presentation/sales_trend_chart.dart';
 import 'package:tindahan_ni_embi/database/app_database.dart';
 import 'package:tindahan_ni_embi/features/dashboard/presentation/dashboard_screen.dart';
 import 'package:tindahan_ni_embi/features/shell/app_destination.dart';
@@ -50,7 +52,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      tester.getTopLeft(find.text('Good day!')).dy,
+      tester.getTopLeft(find.text('Good day, My Tindahan!')).dy,
       greaterThanOrEqualTo(32),
     );
     expect(tester.takeException(), isNull);
@@ -153,7 +155,9 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(
-          find.text('A very long but valid neighborhood sari-sari store name'),
+          find.text(
+            'Good day, A very long but valid neighborhood sari-sari store name!',
+          ),
           findsOneWidget,
         );
         expect(
@@ -222,4 +226,105 @@ void main() {
     expect(find.text('₱10.00'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'phone periods, chart, persisted privacy and shortcuts adapt to resizing',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.padding = const FakeViewPadding(top: 24, bottom: 16);
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final app = AppDatabase(
+        factory: databaseFactoryFfi,
+        databasePath: inMemoryDatabasePath,
+      );
+      addTearDown(app.close);
+      final db = (await tester.runAsync(() async {
+        final db = await app.database;
+        final stamp = DateTime.now().toUtc().toIso8601String();
+        await db.insert('cash_sales', {
+          'reference': 'large',
+          'total_centavos': 12345678901,
+          'status': 'POSTED',
+          'occurred_at': stamp,
+          'created_at': stamp,
+        });
+        return db;
+      }))!;
+      AppDestination? destination;
+      final screen = MaterialApp(
+        theme: AppTheme.dark,
+        builder: PhoneTheme.wrap,
+        home: DashboardScreen(
+          phoneShell: true,
+          database: db,
+          navigate: (target) => destination = target,
+        ),
+      );
+      Future<void> settle() async {
+        await tester.pump();
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 120)),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      }
+
+      await tester.pumpWidget(screen);
+      await settle();
+      await tester.tap(find.byTooltip('Stock alerts'));
+      expect(destination, AppDestination.restock);
+      final amount = find.text(standardMoney(12345678901));
+      final chart = find.byType(SalesTrendChart);
+      for (final period in ['Today', 'This Week', 'This Month']) {
+        await tester.tap(find.text(period));
+        await settle();
+        expect(amount, findsOneWidget);
+        expect(tester.widget<SalesTrendChart>(chart).hourly, period == 'Today');
+      }
+      await tester.tapAt(tester.getBottomRight(chart) - const Offset(6, 8));
+      await tester.pump();
+      expect(amount, findsNWidgets(2));
+      await tester.tap(find.byTooltip('Hide amounts'));
+      await settle();
+      expect(chart, findsNothing);
+      expect(amount, findsNothing);
+      expect(find.text('₱••••••'), findsNWidgets(4));
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(screen);
+      await settle();
+      expect(chart, findsNothing);
+      expect(find.text('₱••••••'), findsNWidgets(4));
+      await tester.tap(find.byTooltip('Show amounts'));
+      await settle();
+      expect(amount, findsOneWidget);
+      for (final size in const [
+        Size(430, 932),
+        Size(640, 360),
+        Size(280, 568),
+      ]) {
+        tester.view.physicalSize = size;
+        tester.platformDispatcher.textScaleFactorTestValue = size.width == 280
+            ? 1.5
+            : 1;
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        for (final (label, route) in [
+          ('Start Sale', AppDestination.sales),
+          ('Add Expense', AppDestination.expenses),
+          ('Receive Consignment', AppDestination.consignment),
+          ('View Reports', AppDestination.reports),
+          ('Inventory Summary', AppDestination.inventory),
+        ]) {
+          final item = find.text(label);
+          await tester.ensureVisible(item);
+          await tester.pumpAndSettle();
+          await tester.tap(item);
+          expect(destination, route);
+        }
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 }

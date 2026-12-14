@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/theme/phone_theme.dart';
+
 import '../../../core/formatters/activity_description.dart';
 import '../../../models/activity_log.dart';
 import '../../../repositories/activity_log_repository.dart';
@@ -36,7 +38,10 @@ class _State extends State<ActivityLogsScreen> {
     reload();
   });
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) =>
+      PhoneTheme.isPhone(context) ? _phoneLog(context) : _tabletLog(context);
+
+  Widget _tabletLog(BuildContext context) => Scaffold(
     appBar: AppBar(
       title: const Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -276,6 +281,210 @@ class _State extends State<ActivityLogsScreen> {
       ],
     ),
   );
+
+  Widget _phoneLog(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final local = MaterialLocalizations.of(context);
+    final today = DateUtils.dateOnly(DateTime.now());
+    final yesterday = DateUtils.addDaysToDate(today, -1);
+    Widget day(String label, DateTime target) => ChoiceChip(
+      label: Text(label),
+      showCheckmark: false,
+      selected: DateUtils.isSameDay(date, target),
+      onSelected: (_) => select(target),
+    );
+    return Scaffold(
+      appBar: AppBar(title: const Text('Activity Log')),
+      body: SafeArea(
+        child: CustomScrollView(
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+              sliver: SliverToBoxAdapter(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    AppSearchField(
+                      hintText: 'Search activity',
+                      onChanged: (v) => setState(() {
+                        query = v;
+                        reload();
+                      }),
+                    ),
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        day('Today', today),
+                        day('Yesterday', yesterday),
+                        IconButton(
+                          tooltip: 'Choose Date',
+                          icon: const Icon(Icons.calendar_month_outlined),
+                          onPressed: _pickDate,
+                        ),
+                      ],
+                    ),
+                    const Divider(height: 1),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            local.formatMediumDate(date),
+                            style: theme.textTheme.titleMedium,
+                          ),
+                        ),
+                        Flexible(
+                          child: PopupMenuButton<String>(
+                            tooltip: 'Filter activity',
+                            initialValue: category,
+                            onSelected: (v) => setState(() {
+                              category = v;
+                              reload();
+                            }),
+                            itemBuilder: (_) => [
+                              for (final label in const [
+                                'All',
+                                'Sales',
+                                'UTANG',
+                                'Inventory',
+                                'Security',
+                                'Backup',
+                              ])
+                                PopupMenuItem(value: label, child: Text(label)),
+                            ],
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(minHeight: 48),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.tune, size: 18),
+                                  const SizedBox(width: 6),
+                                  Flexible(
+                                    child: Text(
+                                      category == 'All'
+                                          ? 'All activity'
+                                          : category,
+                                      style: theme.textTheme.labelLarge,
+                                    ),
+                                  ),
+                                  const Icon(Icons.arrow_drop_down),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            FutureBuilder<List<ActivityLog>>(
+              future: logs,
+              builder: (_, snapshot) {
+                final entries = snapshot.data ?? const <ActivityLog>[];
+                if (entries.isEmpty || snapshot.hasError) {
+                  return SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Center(
+                        child: snapshot.hasError
+                            ? TextButton(
+                                onPressed: () => setState(reload),
+                                child: const Text(
+                                  'Could not load activity. Try again',
+                                ),
+                              )
+                            : !snapshot.hasData
+                            ? const CircularProgressIndicator()
+                            : const Text('No matching activity.'),
+                      ),
+                    ),
+                  );
+                }
+                return SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+                  sliver: SliverList.builder(
+                    itemCount: entries.length,
+                    itemBuilder: (_, i) {
+                      final x = entries[i];
+                      final time = local.formatTimeOfDay(
+                        TimeOfDay.fromDateTime(x.createdAt.toLocal()),
+                      );
+                      final role = x.actorRole == null
+                          ? 'System'
+                          : _role(x.actorRole!);
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                CircleAvatar(
+                                  radius: 16,
+                                  backgroundColor: colors.primaryContainer,
+                                  foregroundColor: colors.onPrimaryContainer,
+                                  child: Tooltip(
+                                    message: [
+                                      x.eventType == 'AUTH_LOGIN'
+                                          ? 'Sign in'
+                                          : _eventLabel(x.eventType),
+                                      if (x.relatedEntityType != null)
+                                        _eventLabel(x.relatedEntityType!),
+                                    ].join(' • '),
+                                    child: Icon(_icon(x.eventType), size: 18),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      Text(
+                                        _displayDescription(x.description),
+                                        style: theme.textTheme.titleSmall
+                                            ?.copyWith(
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                      ),
+                                      const SizedBox(height: 5),
+                                      Wrap(
+                                        alignment: WrapAlignment.spaceBetween,
+                                        spacing: 8,
+                                        children: [
+                                          Text(
+                                            'By $role',
+                                            style: theme.textTheme.bodySmall,
+                                          ),
+                                          Text(
+                                            time,
+                                            style: theme.textTheme.bodySmall,
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   Widget _dateButton(String label, DateTime value, IconData icon) =>
       OutlinedButton.icon(

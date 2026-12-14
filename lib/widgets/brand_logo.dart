@@ -5,9 +5,11 @@ class BrandLogo extends StatelessWidget {
     super.key,
     this.size = 48,
     this.horizontal = false,
+    this.nameSize,
     this.dark = false,
   });
   final double size;
+  final double? nameSize;
   final bool horizontal, dark;
   @override
   Widget build(BuildContext context) {
@@ -35,6 +37,7 @@ class BrandLogo extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                fontSize: nameSize,
                 fontWeight: FontWeight.w700,
                 color: isDark
                     ? const Color(0xFFF4F6F5)

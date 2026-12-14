@@ -10,6 +10,7 @@ import '../../../models/utang_draft.dart';
 import '../../../repositories/customer_repository.dart';
 import '../../../repositories/utang_repository.dart';
 import '../../customers/presentation/customer_form_screen.dart';
+import '../../customers/presentation/customer_layout.dart';
 import 'utang_customer_card.dart';
 import '../../../widgets/app_search_field.dart';
 
@@ -79,65 +80,103 @@ class _State extends State<UtangCheckoutPicker> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      leading: IconButton(
-        icon: const Icon(Icons.close),
-        onPressed: () => Navigator.pop(context, false),
-      ),
-      title: const Text('SELECT CUSTOMER'),
-    ),
-    body: Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.all(20),
-          child: Row(
-            children: [
-              Expanded(
-                child: AppSearchField(
-                  controller: search,
-                  hintText: 'Search customers...',
-                  onChanged: (_) => setState(reload),
-                ),
+  void dispose() {
+    search.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => CustomerLayout(
+    builder: (context) {
+      final phone = isCustomerPhone(context);
+      final field = AppSearchField(
+        controller: search,
+        hintText: 'Search customers...',
+        onChanged: (_) => setState(reload),
+      );
+      final add = FilledButton.icon(
+        onPressed: create,
+        icon: const Icon(Icons.person_add),
+        label: const Text('Add New Customer'),
+      );
+      final controls = Padding(
+        padding: phone
+            ? const EdgeInsets.fromLTRB(12, 12, 12, 4)
+            : const EdgeInsets.all(20),
+        child: phone
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [field, const SizedBox(height: 6), add],
+              )
+            : Row(
+                children: [
+                  Expanded(child: field),
+                  const SizedBox(width: 12),
+                  add,
+                ],
               ),
-              const SizedBox(width: 12),
-              FilledButton.icon(
-                onPressed: create,
-                icon: const Icon(Icons.person_add),
-                label: const Text('Add New Customer'),
-              ),
-            ],
+      );
+      return Scaffold(
+        appBar: AppBar(
+          leading: IconButton(
+            icon: const Icon(Icons.close),
+            onPressed: () => Navigator.pop(context, false),
           ),
+          title: Text(phone ? 'Select Customer' : 'SELECT CUSTOMER'),
         ),
-        Expanded(
-          child: FutureBuilder<List<Customer>>(
-            future: data,
-            builder: (_, s) {
-              if (!s.hasData) {
-                return const Center(child: CircularProgressIndicator());
-              }
-              if (s.data!.isEmpty) {
-                return const Center(
-                  child: Text(
-                    'No UTANGAN yet.\nAdd an UTANGAN to start tracking UTANG.',
-                    textAlign: TextAlign.center,
+        body: Column(
+          children: [
+            if (!phone) controls,
+            Expanded(
+              child: CustomScrollView(
+                keyboardDismissBehavior: phone
+                    ? ScrollViewKeyboardDismissBehavior.onDrag
+                    : ScrollViewKeyboardDismissBehavior.manual,
+                slivers: [
+                  if (phone) SliverToBoxAdapter(child: controls),
+                  FutureBuilder<List<Customer>>(
+                    future: data,
+                    builder: (_, s) {
+                      final rows = s.data;
+                      if (rows == null || rows.isEmpty) {
+                        return SliverFillRemaining(
+                          hasScrollBody: false,
+                          child: Center(
+                            child: rows == null
+                                ? const CircularProgressIndicator()
+                                : Text(
+                                    phone
+                                        ? (search.text.trim().isEmpty
+                                              ? 'No customers yet. Add one to get started.'
+                                              : 'No matching customers.')
+                                        : 'No UTANGAN yet.\nAdd an UTANGAN to start tracking UTANG.',
+                                    textAlign: TextAlign.center,
+                                  ),
+                          ),
+                        );
+                      }
+                      return SliverPadding(
+                        padding: EdgeInsets.all(phone ? 10 : 20),
+                        sliver: SliverList.separated(
+                          itemCount: rows.length,
+                          separatorBuilder: (_, _) =>
+                              SizedBox(height: phone ? 6 : 10),
+                          itemBuilder: (_, i) => UtangCustomerCard(
+                            compact: phone,
+                            customer: rows[i],
+                            onTap: () => select(rows[i]),
+                          ),
+                        ),
+                      );
+                    },
                   ),
-                );
-              }
-              return ListView.separated(
-                padding: const EdgeInsets.all(20),
-                itemCount: s.data!.length,
-                separatorBuilder: (_, _) => const SizedBox(height: 10),
-                itemBuilder: (_, i) {
-                  final c = s.data![i];
-                  return UtangCustomerCard(customer: c, onTap: () => select(c));
-                },
-              );
-            },
-          ),
+                ],
+              ),
+            ),
+          ],
         ),
-      ],
-    ),
+      );
+    },
   );
 }
 
@@ -191,8 +230,10 @@ class _ReviewState extends State<UtangCheckoutReview> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      PopScope<Object?>(canPop: !saving, child: _buildContent(context));
+  Widget build(BuildContext context) => PopScope<Object?>(
+    canPop: !saving,
+    child: CustomerLayout(builder: _buildContent),
+  );
 
   Widget _buildContent(BuildContext context) => FutureBuilder<CustomerDetails>(
     future: widget.customers.details(widget.customer.id),
@@ -200,22 +241,25 @@ class _ReviewState extends State<UtangCheckoutReview> {
       if (!s.hasData) {
         return const Scaffold(body: Center(child: CircularProgressIndicator()));
       }
+      final phone = isCustomerPhone(context);
       final previous = s.data!.customer.balanceCentavos;
       return Scaffold(
         appBar: AppBar(title: const Text('Review UTANG Sale')),
         body: ListView(
-          padding: const EdgeInsets.all(24),
+          padding: EdgeInsets.all(phone ? 14 : 24),
           children: [
             const Text('Customer'),
             Text(
               widget.customer.fullName,
               style: Theme.of(context).textTheme.headlineSmall,
             ),
-            const SizedBox(height: 20),
+            SizedBox(height: phone ? 10 : 20),
             Text('Products', style: Theme.of(context).textTheme.titleLarge),
             ...widget.items.map((x) {
               final p = widget.products.firstWhere((p) => p.id == x.productId);
               return ListTile(
+                dense: phone ? true : null,
+                contentPadding: phone ? EdgeInsets.zero : null,
                 title: Text(p.name),
                 subtitle: Text(
                   '${_quantity(x)} ${x.sellingOptionName ?? 'Piece'} × ${standardMoney(x.unitPriceCentavos ?? p.sellingPriceCentavos)}',
@@ -229,45 +273,81 @@ class _ReviewState extends State<UtangCheckoutReview> {
             _amount('Previous Balance', previous),
             _amount('New UTANG', total),
             _amount('Total UTANG Balance', previous + total, important: true),
-            const SizedBox(height: 24),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: saving ? null : () => Navigator.pop(context),
-                    child: const Text('Cancel'),
+            SizedBox(height: phone ? 12 : 24),
+            LayoutBuilder(
+              builder: (context, box) {
+                final cancel = OutlinedButton(
+                  onPressed: saving ? null : () => Navigator.pop(context),
+                  child: const Text('Cancel'),
+                );
+                final submit = FilledButton(
+                  onPressed: saving ? null : confirm,
+                  child: const Text(
+                    'Confirm UTANG Sale',
+                    textAlign: TextAlign.center,
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: FilledButton(
-                    onPressed: saving ? null : confirm,
-                    child: const Text('Confirm UTANG Sale'),
-                  ),
-                ),
-              ],
+                );
+                if (phone &&
+                    box.maxWidth <
+                        268 * MediaQuery.textScalerOf(context).scale(13) / 13) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [submit, cancel],
+                  );
+                }
+                return Row(
+                  children: [
+                    Expanded(child: cancel),
+                    SizedBox(width: phone ? 8 : 12),
+                    Expanded(flex: phone ? 2 : 1, child: submit),
+                  ],
+                );
+              },
             ),
           ],
         ),
       );
     },
   );
-  Widget _amount(String label, int cents, {bool important = false}) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 6),
-    child: Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Text(label),
-        Text(
-          standardMoney(cents),
-          style: TextStyle(
-            fontSize: important ? 24 : 18,
-            fontWeight: important ? FontWeight.w700 : FontWeight.w600,
-          ),
+  Widget _amount(String label, int cents, {bool important = false}) {
+    if (isCustomerPhone(context)) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          children: [
+            Text(label),
+            Text(
+              standardMoney(cents),
+              style: TextStyle(
+                fontSize: important ? 18 : 14,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
         ),
-      ],
-    ),
-  );
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(label),
+          Text(
+            standardMoney(cents),
+            style: TextStyle(
+              fontSize: important ? 24 : 18,
+              fontWeight: important ? FontWeight.w700 : FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   String _quantity(UtangItemDraft x) => x.quantityScale == 1
       ? '${x.effectiveQuantityValue}'
       : (x.effectiveQuantityValue / x.quantityScale)

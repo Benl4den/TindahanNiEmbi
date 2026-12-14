@@ -1,3 +1,4 @@
+import 'package:tindahan_ni_embi/core/theme/phone_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -27,6 +28,7 @@ void main() {
     final db = await tester.runAsync(() => app.database);
 
     Widget shell(UserRole role) => MaterialApp(
+      builder: PhoneTheme.wrap,
       home: AppShell(
         database: db!,
         appDatabase: app,
@@ -49,6 +51,10 @@ void main() {
     await tester.tap(find.text('More').last);
     await tester.pumpAndSettle();
     expect(find.text('Supplier Contacts'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Restock')).dy,
+      lessThan(tester.getTopLeft(find.text('Inventory')).dy),
+    );
     expect(find.text('SELECTA Products'), findsNothing);
     expect(find.text('Tindahan Profile'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('more-tindahan-profile')));
@@ -67,6 +73,7 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     expect(find.text('Managed Brands'), findsOneWidget);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Managed Brands'));
     await tester.pump();
     await tester.runAsync(
@@ -107,6 +114,9 @@ void main() {
     expect(find.text('Sales'), findsWidgets);
     await tester.tap(find.text('Sales').last);
     await tester.pump();
+    expect(find.byIcon(Icons.menu), findsNothing);
+    expect(find.byTooltip('Help'), findsOneWidget);
+    expect(find.text('More'), findsOneWidget);
     expect(
       tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
       1,
@@ -144,6 +154,7 @@ void main() {
     });
     await tester.pumpWidget(
       MaterialApp(
+        builder: PhoneTheme.wrap,
         theme: AppTheme.dark,
         home: AppShell(
           database: db,
@@ -211,6 +222,7 @@ void main() {
     final db = (await tester.runAsync(() => app.database))!;
 
     Widget shell(UserRole role) => MaterialApp(
+      builder: PhoneTheme.wrap,
       home: AppShell(
         database: db,
         appDatabase: app,
@@ -321,6 +333,7 @@ void main() {
     final db = (await tester.runAsync(() => app.database))!;
 
     Widget shell(UserRole role) => MaterialApp(
+      builder: PhoneTheme.wrap,
       home: AppShell(
         database: db,
         appDatabase: app,

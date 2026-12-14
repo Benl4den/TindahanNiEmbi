@@ -1,3 +1,4 @@
+import 'package:tindahan_ni_embi/core/theme/phone_theme.dart';
 import 'package:flutter/material.dart';
 
 import '../../../widgets/overview_banner.dart';
@@ -228,9 +229,9 @@ class _CustomersScreenState extends State<CustomersScreen> {
                                         .characters
                                         .first
                                         .toUpperCase(),
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontWeight: FontWeight.w700,
-                                fontSize: 22,
+                                fontSize: PhoneTheme.isPhone(context) ? 16 : 22,
                               ),
                             ),
                           ),
@@ -253,7 +254,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
                                 Text(
                                   standardMoney(customer.balanceCentavos),
                                   style: TextStyle(
-                                    fontSize: 24,
+                                    fontSize: PhoneTheme.isPhone(context) ? 18 : 24,
                                     fontWeight: FontWeight.w700,
                                     color: hasBalance
                                         ? scheme.tertiary

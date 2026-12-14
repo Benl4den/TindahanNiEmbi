@@ -1,3 +1,4 @@
+import 'package:tindahan_ni_embi/core/theme/phone_theme.dart';
 import 'package:flutter/material.dart';
 
 import '../../../models/customer.dart';
@@ -213,7 +214,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),
-                  style: const TextStyle(fontSize: 24),
+                  style: TextStyle(fontSize: PhoneTheme.isPhone(context) ? 18 : 24),
                   decoration: InputDecoration(
                     labelText: 'Payment Amount',
                     prefixText: '₱ ',

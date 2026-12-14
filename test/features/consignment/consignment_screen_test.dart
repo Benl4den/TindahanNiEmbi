@@ -1,3 +1,5 @@
+import 'package:tindahan_ni_embi/core/theme/app_theme.dart';
+import 'package:tindahan_ni_embi/core/theme/phone_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -203,6 +205,8 @@ void main() {
     });
     await t.pumpWidget(
       MaterialApp(
+        builder: PhoneTheme.wrap,
+        theme: AppTheme.dark,
         home: ConsignmentScreen(
           repository: repo,
           products: _Products(),
@@ -267,10 +271,12 @@ void main() {
         )
         .first;
     await t.scrollUntilVisible(
-      find.text('Record Supplier Payment'),
+      find.byTooltip('Supplier actions'),
       140,
       scrollable: detailScroll,
     );
+    await t.tap(find.byTooltip('Supplier actions'));
+    await t.pumpAndSettle();
     await t.tap(find.text('Record Supplier Payment'));
     await t.runAsync(
       () async => Future<void>.delayed(const Duration(milliseconds: 100)),

@@ -1,3 +1,4 @@
+import 'package:tindahan_ni_embi/core/theme/phone_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -209,9 +210,9 @@ class _GCashScreenState extends State<GCashScreen> {
                             ),
                             Text(
                               '${summary.todayTransactions}',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 color: Colors.white,
-                                fontSize: 24,
+                                fontSize: PhoneTheme.isPhone(context) ? 18 : 24,
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
@@ -472,7 +473,7 @@ class _GCashScreenState extends State<GCashScreen> {
               child: Text(
                 standardMoney(amount),
                 style: TextStyle(
-                  fontSize: 20,
+                  fontSize: PhoneTheme.isPhone(context) ? 16 : 20,
                   fontWeight: FontWeight.w700,
                   color: color,
                 ),

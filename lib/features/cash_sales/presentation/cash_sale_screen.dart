@@ -35,6 +35,7 @@ class CashSaleScreen extends StatefulWidget {
     this.saveSale,
     this.loadProducts,
     this.embedded = false,
+    this.phoneShell = false,
     this.onUtang,
     this.categoryNames = const {},
     this.frequentProductNames = const {},
@@ -50,6 +51,8 @@ class CashSaleScreen extends StatefulWidget {
   final Future<int> Function(List<UtangItemDraft>)? saveSale;
   final Future<List<Product>> Function()? loadProducts;
   final bool embedded;
+  // The tablet sidebar can leave a phone-sized workspace.
+  final bool phoneShell;
   final Future<bool> Function(List<UtangItemDraft>)? onUtang;
   final Map<int, String> categoryNames;
   final Set<String> frequentProductNames;
@@ -93,7 +96,9 @@ class _State extends State<CashSaleScreen> {
 
   bool get _phoneLayout {
     final size = MediaQuery.sizeOf(context);
-    return size.width < 840 * _textScale || size.height < 540 * _textScale;
+    return widget.phoneShell ||
+        size.width < 840 * _textScale ||
+        size.height < 540 * _textScale;
   }
 
   void _showPhoneCart() {
@@ -236,6 +241,7 @@ class _State extends State<CashSaleScreen> {
   @override
   void didUpdateWidget(covariant CashSaleScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!widget.phoneShell && filter == 'FREQUENT') filter = 'ALL';
     final active = widget.products.where((x) => !x.isArchived).toList();
     if (!identical(widget.products, oldWidget.products)) {
       final lines = c.lines;
@@ -1252,7 +1258,9 @@ class _State extends State<CashSaleScreen> {
       key: _catalogKey,
       children: [
         Positioned.fill(child: _catalog()),
-        if (launcher != null && MediaQuery.viewInsetsOf(context).bottom == 0)
+        if (!widget.phoneShell &&
+            launcher != null &&
+            MediaQuery.viewInsetsOf(context).bottom == 0)
           Positioned(right: 16, bottom: 16, child: launcher),
       ],
     );
@@ -1289,6 +1297,10 @@ class _State extends State<CashSaleScreen> {
                         Text(
                           '${c.lines.length} ${c.lines.length == 1 ? 'item' : 'items'}',
                         ),
+                        if (widget.phoneShell &&
+                            MediaQuery.sizeOf(context).width >=
+                                340 * _textScale)
+                          const Text('View Cart'),
                         Text(money(c.totalCentavos)),
                       ],
                     ),
@@ -1305,12 +1317,234 @@ class _State extends State<CashSaleScreen> {
   );
 
   Widget _phoneCurrentSale() {
-    final colors = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    // Compact tablet workspaces also use this page. Only restyle phone shells.
+    final phone = widget.phoneShell;
+    final size = MediaQuery.sizeOf(context);
+    final font = (size.shortestSide / 28).clamp(13.0, 14.0);
+    final label = phone
+        ? TextStyle(
+            fontFamily: 'Inter',
+            fontSize: font,
+            fontWeight: FontWeight.w600,
+          )
+        : null;
+    final actionStyle = phone
+        ? ButtonStyle(
+            textStyle: WidgetStatePropertyAll(label),
+            minimumSize: const WidgetStatePropertyAll(Size(0, 40)),
+            tapTargetSize: MaterialTapTargetSize.padded,
+            padding: const WidgetStatePropertyAll(
+              EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+            ),
+            iconSize: const WidgetStatePropertyAll(18),
+          )
+        : null;
+    final clear = OutlinedButton.icon(
+      style: OutlinedButton.styleFrom(foregroundColor: colors.error)
+          .merge(actionStyle),
+      onPressed: c.lines.isEmpty || saving ? null : clearCart,
+      icon: const Icon(Icons.delete_outline),
+      label: const Text('Clear Sale'),
+    );
+    final utang = FilledButton(
+      style: FilledButton.styleFrom(
+        backgroundColor: Colors.orange.shade800,
+        textStyle: label,
+      ).merge(actionStyle),
+      onPressed: c.totalCentavos == 0 || saving || _utangSubmitting
+          ? null
+          : checkoutUtang,
+      child: const Text('UTANG'),
+    );
+    final lines = c.lines;
+    final sideBySide =
+        phone && size.width >= 580 * _textScale && size.height < 500;
+    final payment = <Widget>[
+      OutlinedButton.icon(
+        style: actionStyle,
+        onPressed: saving ? null : _closePhoneDetail,
+        icon: const Icon(Icons.add),
+        label: const Text('Add more products'),
+      ),
+      if (phone) ...[
+        const SizedBox(height: 6),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              children: [
+                Text(
+                  'Total (${c.lines.length} ${c.lines.length == 1 ? 'item' : 'items'})',
+                  style: label,
+                ),
+                Text(
+                  money(c.totalCentavos),
+                  style: TextStyle(
+                    fontSize: font + 4,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ] else ...[
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              children: [
+                SizedBox(
+                  width: double.infinity,
+                  child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    spacing: 8,
+                    children: [
+                      Text('Items (${c.lines.length})'),
+                      Text(money(c.totalCentavos)),
+                    ],
+                  ),
+                ),
+                const Divider(height: 20),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Total',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 20,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerRight,
+                        child: Text(
+                          money(c.totalCentavos),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 20,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+      SizedBox(height: phone ? 8 : 12),
+      if (sideBySide || size.width < 360 * _textScale)
+        DropdownButtonFormField<PaymentMethod>(
+          isExpanded: true,
+          initialValue: _phonePaymentMethod,
+          style: phone
+              ? theme.textTheme.bodyMedium?.copyWith(fontSize: font)
+              : null,
+          decoration: InputDecoration(
+            isDense: phone ? true : null,
+            labelStyle: label,
+            labelText: 'Payment Method',
+          ),
+          items: const [
+            DropdownMenuItem(value: PaymentMethod.cash, child: Text('Cash')),
+            DropdownMenuItem(value: PaymentMethod.gcash, child: Text('GCash')),
+            DropdownMenuItem(value: PaymentMethod.maya, child: Text('Maya')),
+          ],
+          onChanged: saving
+              ? null
+              : (value) {
+                  if (value != null) {
+                    setState(() => _phonePaymentMethod = value);
+                  }
+                },
+        )
+      else ...[
+        Text('Payment Method', style: label ?? theme.textTheme.titleSmall),
+        SizedBox(height: phone ? 2 : 8),
+        SegmentedButton<PaymentMethod>(
+          style: phone
+              ? SegmentedButton.styleFrom(textStyle: label, iconSize: 17)
+              : null,
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(
+              value: PaymentMethod.cash,
+              label: Text('Cash'),
+              icon: Icon(Icons.payments_outlined),
+            ),
+            ButtonSegment(value: PaymentMethod.gcash, label: Text('GCash')),
+            ButtonSegment(value: PaymentMethod.maya, label: Text('Maya')),
+          ],
+          selected: {_phonePaymentMethod},
+          onSelectionChanged: saving
+              ? null
+              : (value) => setState(() => _phonePaymentMethod = value.single),
+        ),
+      ],
+    ];
+    final actions = <Widget>[
+      if (!sideBySide) SizedBox(height: phone ? 8 : 18),
+      SizedBox(
+        width: double.infinity,
+        child: FilledButton(
+          style: actionStyle?.copyWith(
+            textStyle: WidgetStatePropertyAll(
+              label?.copyWith(fontSize: font + 1, fontWeight: FontWeight.w700),
+            ),
+            minimumSize: const WidgetStatePropertyAll(Size(0, 44)),
+          ),
+          onPressed: c.totalCentavos == 0 || saving ? null : save,
+          child: Text(saving ? 'Saving…' : 'Complete Sale'),
+        ),
+      ),
+      SizedBox(height: phone ? 2 : 8),
+      if (widget.onUtang == null)
+        clear
+      else
+        LayoutBuilder(
+          builder: (_, box) {
+            // Leave room for the delete icon, label and padding on each side.
+            final fits = (box.maxWidth - 8) / 2 >= 124 * _textScale;
+            if (phone && fits) {
+              return Row(
+                children: [
+                  Expanded(child: utang),
+                  const SizedBox(width: 8),
+                  Expanded(child: clear),
+                ],
+              );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                utang,
+                SizedBox(height: phone ? 2 : 8),
+                clear,
+              ],
+            );
+          },
+        ),
+    ];
     return SafeArea(
+      minimum: EdgeInsets.only(bottom: phone ? 8 : 0),
       child: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(8, 6, 12, 6),
+            padding: phone
+                ? const EdgeInsets.only(left: 4, right: 12)
+                : const EdgeInsets.fromLTRB(8, 6, 12, 6),
             child: Row(
               children: [
                 IconButton(
@@ -1321,7 +1555,9 @@ class _State extends State<CashSaleScreen> {
                 Expanded(
                   child: Text(
                     'Current Sale',
-                    style: Theme.of(context).textTheme.titleLarge,
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      fontSize: phone ? font + 4 : null,
+                    ),
                   ),
                 ),
               ],
@@ -1329,267 +1565,207 @@ class _State extends State<CashSaleScreen> {
           ),
           const Divider(height: 1),
           Expanded(
-            child: ListView(
-              padding: const EdgeInsets.all(12),
+            child: phone
+                ? _pinnedPhoneCart(lines, payment, actions, sideBySide)
+                : ListView(
+                    padding: const EdgeInsets.all(12),
+                    children: [
+                      for (final line in lines) _currentSaleCard(line),
+                      ...payment,
+                      ...actions,
+                    ],
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _pinnedPhoneCart(
+    List<SaleCartLine> lines,
+    List<Widget> payment,
+    List<Widget> actions,
+    bool sideBySide,
+  ) {
+    Widget stack(List<Widget> children) => Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: children,
+    );
+    return LayoutBuilder(
+      builder: (_, box) {
+        // Reserve space for a cart row even when the keyboard or large text
+        // leaves too little height for the full checkout panel.
+        final reserved = math.min(112.0, box.maxHeight * .35);
+        return Column(
+          children: [
+            Expanded(
+              child: ListView.separated(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
+                itemCount: lines.length,
+                itemBuilder: (_, index) => _currentSaleCard(lines[index]),
+                separatorBuilder: (_, _) => const SizedBox(height: 6),
+              ),
+            ),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: box.maxHeight - reserved),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.surface,
+                  border: Border(
+                    top: BorderSide(
+                      color: Theme.of(context).colorScheme.outlineVariant,
+                    ),
+                  ),
+                ),
+                child: SingleChildScrollView(
+                  primary: false,
+                  padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
+                  child: sideBySide
+                      ? Row(
+                          children: [
+                            Expanded(child: stack(payment)),
+                            const SizedBox(width: 12),
+                            Expanded(child: stack(actions)),
+                          ],
+                        )
+                      : stack([...payment, ...actions]),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _currentSaleCard(SaleCartLine line) {
+    final phone = widget.phoneShell;
+    final theme = Theme.of(context);
+    final bold = TextStyle(
+      fontSize: phone ? theme.textTheme.bodyMedium?.fontSize : null,
+      fontWeight: FontWeight.w700,
+    );
+    final image = SizedBox.square(
+      dimension: phone ? 36 : 54,
+      child: ProductImage(
+        path: line.product.photoPath,
+        borderRadius: phone ? 8 : 0,
+      ),
+    );
+    final name = Text(
+      line.product.name,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      style: bold,
+    );
+    final price = Text(
+      '${money(line.option.priceCentavos)} / ${line.displayUnit}',
+      style: theme.textTheme.bodySmall,
+    );
+    final menu = PopupMenuButton<String>(
+      tooltip: 'Item actions',
+      onSelected: (_) => _changeCart(() => c.removeLine(line)),
+      itemBuilder: (_) => const [
+        PopupMenuItem(value: 'remove', child: Text('Remove item')),
+      ],
+    );
+    final quantity = Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: phone ? 4 : 8,
+      children: [
+        IconButton.filledTonal(
+          iconSize: phone ? 19 : null,
+          tooltip: 'Decrease quantity',
+          onPressed: saving
+              ? null
+              : () => _changeCart(() => c.adjustLine(line, -1)),
+          icon: const Icon(Icons.remove),
+        ),
+        Text(line.quantityText, style: bold),
+        IconButton.filledTonal(
+          iconSize: phone ? 19 : null,
+          tooltip: 'Increase quantity',
+          onPressed: saving
+              ? null
+              : () => _changeCart(() => c.adjustLine(line, 1)),
+          icon: const Icon(Icons.add),
+        ),
+      ],
+    );
+    final subtotal = Text(money(line.lineTotalCentavos), style: bold);
+    if (phone) {
+      return Card(
+        margin: EdgeInsets.zero,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(10, 4, 6, 4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  image,
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [name, price],
+                    ),
+                  ),
+                  menu,
+                ],
+              ),
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                children: [
+                  quantity,
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: subtotal,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                for (final line in c.lines)
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Column(
+                image,
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
                         children: [
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              SizedBox(
-                                width: 54,
-                                height: 54,
-                                child: ProductImage(
-                                  path: line.product.photoPath,
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      children: [
-                                        Expanded(
-                                          child: Text(
-                                            line.product.name,
-                                            maxLines: 2,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                          ),
-                                        ),
-                                        PopupMenuButton<String>(
-                                          tooltip: 'Item actions',
-                                          onSelected: (_) => _changeCart(
-                                            () => c.removeLine(line),
-                                          ),
-                                          itemBuilder: (_) => const [
-                                            PopupMenuItem(
-                                              value: 'remove',
-                                              child: Text('Remove item'),
-                                            ),
-                                          ],
-                                        ),
-                                      ],
-                                    ),
-                                    Text(
-                                      '${money(line.option.priceCentavos)} / ${line.displayUnit}',
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .bodySmall,
-                                    ),
-                                    const SizedBox(height: 8),
-                                    Wrap(
-                                      crossAxisAlignment:
-                                          WrapCrossAlignment.center,
-                                      spacing: 8,
-                                      children: [
-                                        IconButton.filledTonal(
-                                          tooltip: 'Decrease quantity',
-                                          onPressed: saving
-                                              ? null
-                                              : () => _changeCart(
-                                                  () => c.adjustLine(line, -1),
-                                                ),
-                                          icon: const Icon(Icons.remove),
-                                        ),
-                                        Text(
-                                          line.quantityText,
-                                          style: const TextStyle(
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        ),
-                                        IconButton.filledTonal(
-                                          tooltip: 'Increase quantity',
-                                          onPressed: saving
-                                              ? null
-                                              : () => _changeCart(
-                                                  () => c.adjustLine(line, 1),
-                                                ),
-                                          icon: const Icon(Icons.add),
-                                        ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                          Align(
-                            alignment: Alignment.centerRight,
-                            child: Text(
-                              money(line.lineTotalCentavos),
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
+                          Expanded(child: name),
+                          menu,
                         ],
                       ),
-                    ),
-                  ),
-                OutlinedButton.icon(
-                  onPressed: saving ? null : _closePhoneDetail,
-                  icon: const Icon(Icons.add),
-                  label: const Text('Add more products'),
-                ),
-                const SizedBox(height: 12),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      children: [
-                        SizedBox(
-                          width: double.infinity,
-                          child: Wrap(
-                            alignment: WrapAlignment.spaceBetween,
-                            spacing: 8,
-                            children: [
-                              Text('Items (${c.lines.length})'),
-                              Text(money(c.totalCentavos)),
-                            ],
-                          ),
-                        ),
-                        const Divider(height: 20),
-                        Row(
-                          children: [
-                            const Expanded(
-                              child: Text(
-                                'Total',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 20,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Flexible(
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                alignment: Alignment.centerRight,
-                                child: Text(
-                                  money(c.totalCentavos),
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 20,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                if (MediaQuery.sizeOf(context).width < 360 * _textScale)
-                  DropdownButtonFormField<PaymentMethod>(
-                    isExpanded: true,
-                    initialValue: _phonePaymentMethod,
-                    decoration: const InputDecoration(
-                      labelText: 'Payment Method',
-                    ),
-                    items: const [
-                      DropdownMenuItem(
-                        value: PaymentMethod.cash,
-                        child: Text('Cash'),
-                      ),
-                      DropdownMenuItem(
-                        value: PaymentMethod.gcash,
-                        child: Text('GCash'),
-                      ),
-                      DropdownMenuItem(
-                        value: PaymentMethod.maya,
-                        child: Text('Maya'),
-                      ),
+                      price,
+                      const SizedBox(height: 8),
+                      quantity,
                     ],
-                    onChanged: saving
-                        ? null
-                        : (value) {
-                            if (value != null) {
-                              setState(() => _phonePaymentMethod = value);
-                            }
-                          },
-                  )
-                else ...[
-                  Text(
-                    'Payment Method',
-                    style: Theme.of(context).textTheme.titleSmall,
-                  ),
-                  const SizedBox(height: 8),
-                  SegmentedButton<PaymentMethod>(
-                    showSelectedIcon: false,
-                    segments: const [
-                      ButtonSegment(
-                        value: PaymentMethod.cash,
-                        label: Text('Cash'),
-                        icon: Icon(Icons.payments_outlined),
-                      ),
-                      ButtonSegment(
-                        value: PaymentMethod.gcash,
-                        label: Text('GCash'),
-                      ),
-                      ButtonSegment(
-                        value: PaymentMethod.maya,
-                        label: Text('Maya'),
-                      ),
-                    ],
-                    selected: {_phonePaymentMethod},
-                    onSelectionChanged: saving
-                        ? null
-                        : (value) => setState(
-                            () => _phonePaymentMethod = value.single,
-                          ),
-                  ),
-                ],
-                const SizedBox(height: 18),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    onPressed: c.totalCentavos == 0 || saving ? null : save,
-                    child: Text(saving ? 'Saving…' : 'Complete Sale'),
-                  ),
-                ),
-                if (widget.onUtang != null) ...[
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: Colors.orange.shade800,
-                      ),
-                      onPressed:
-                          c.totalCentavos == 0 || saving || _utangSubmitting
-                          ? null
-                          : checkoutUtang,
-                      child: const Text('UTANG'),
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 8),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: colors.error,
-                    ),
-                    onPressed: c.lines.isEmpty || saving ? null : clearCart,
-                    icon: const Icon(Icons.delete_outline),
-                    label: const Text('Clear Sale'),
                   ),
                 ),
               ],
             ),
-          ),
-        ],
+            Align(alignment: Alignment.centerRight, child: subtotal),
+          ],
+        ),
       ),
     );
   }
@@ -1686,13 +1862,15 @@ class _State extends State<CashSaleScreen> {
         .where((p) => p.name.toLowerCase().contains(_search.text.toLowerCase()))
         .where(
           (p) => switch (filter) {
+            'FREQUENT' => widget.frequentProductIds.contains(p.id),
             'SELECTA' => widget.selectaProductIds.contains(p.id),
             'ALL' => true,
             _ => p.categoryId.toString() == filter,
           },
         )
         .toList();
-    if (filter == 'ALL' && widget.frequentProductIds.isNotEmpty) {
+    if ((filter == 'ALL' || filter == 'FREQUENT') &&
+        widget.frequentProductIds.isNotEmpty) {
       shown.sort((a, b) {
         final left = widget.frequentProductIds.indexOf(a.id);
         final right = widget.frequentProductIds.indexOf(b.id);
@@ -1702,12 +1880,49 @@ class _State extends State<CashSaleScreen> {
       });
     }
     final compact = _phoneLayout;
+    final phone = widget.phoneShell;
+    final theme = Theme.of(context);
+    final search = AppSearchField(
+      hintText: 'Search products...',
+      controller: _search,
+      onChanged: (_) => setState(() {}),
+    );
+    final padding = phone ? 12.0 : 16.0;
+    final cardHeight = (MediaQuery.sizeOf(context).height * .24).clamp(
+      150.0,
+      170.0,
+    );
     return CustomScrollView(
       slivers: [
         SliverToBoxAdapter(
           child: Column(
             children: [
-              if (compact && widget.embedded)
+              if (widget.phoneShell)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      children: [
+                        Text(
+                          'Sales',
+                          style: Theme.of(context).textTheme.titleLarge
+                              ?.copyWith(
+                                fontSize: 17,
+                                fontWeight: FontWeight.bold,
+                              ),
+                        ),
+                        if (MediaQuery.viewInsetsOf(context).bottom == 0 &&
+                            widget.cashServicesLauncher != null)
+                          widget.cashServicesLauncher!,
+                      ],
+                    ),
+                  ),
+                )
+              else if (compact && widget.embedded)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
                   child: Align(
@@ -1719,31 +1934,50 @@ class _State extends State<CashSaleScreen> {
                   ),
                 ),
               Padding(
-                padding: const EdgeInsets.all(16),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: AppSearchField(
-                        hintText: 'Search products...',
-                        controller: _search,
-                        onChanged: (_) => setState(() {}),
+                padding: phone
+                    ? const EdgeInsets.symmetric(horizontal: 12)
+                    : const EdgeInsets.all(16),
+                child: phone
+                    ? Theme(
+                        data: theme.copyWith(
+                          textTheme: theme.textTheme.copyWith(
+                            bodyLarge: theme.textTheme.bodyLarge?.copyWith(
+                              fontSize: 14,
+                            ),
+                          ),
+                          inputDecorationTheme: theme.inputDecorationTheme
+                              .copyWith(
+                                isDense: true,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 10,
+                                ),
+                                hintStyle: theme.textTheme.bodyMedium?.copyWith(
+                                  fontSize: 13,
+                                ),
+                              ),
+                        ),
+                        child: search,
+                      )
+                    : Row(
+                        children: [
+                          Expanded(child: search),
+                          if (widget.embedded) ...[
+                            const SizedBox(width: 8),
+                            const HelpButton(topic: HelpTopicId.cashSale),
+                          ],
+                        ],
                       ),
-                    ),
-                    if (widget.embedded) ...[
-                      const SizedBox(width: 8),
-                      const HelpButton(topic: HelpTopicId.cashSale),
-                    ],
-                  ],
-                ),
               ),
               SizedBox(
                 height: 48 * _textScale,
                 child: ListView(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  padding: EdgeInsets.symmetric(horizontal: padding),
                   scrollDirection: Axis.horizontal,
                   children: [
                     for (final item in <(String, String)>[
                       ('ALL', 'All'),
+                      if (widget.phoneShell) ('FREQUENT', 'Popular'),
                       if (widget.selectaProductIds.isNotEmpty)
                         ('SELECTA', 'Selecta'),
                       ...widget.categoryNames.entries.map(
@@ -1751,8 +1985,26 @@ class _State extends State<CashSaleScreen> {
                       ),
                     ])
                       Padding(
-                        padding: const EdgeInsets.only(right: 8),
+                        padding: EdgeInsets.only(right: phone ? 6 : 8),
                         child: ChoiceChip(
+                          labelStyle: phone
+                              ? const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                )
+                              : null,
+                          padding: phone
+                              ? const EdgeInsets.symmetric(
+                                  horizontal: 4,
+                                  vertical: 2,
+                                )
+                              : null,
+                          labelPadding: phone
+                              ? const EdgeInsets.symmetric(horizontal: 5)
+                              : null,
+                          avatar: item.$1 == 'FREQUENT' && filter != item.$1
+                              ? const Icon(Icons.star_outline, size: 18)
+                              : null,
                           label: Text(item.$2),
                           selected: filter == item.$1,
                           onSelected: (_) => setState(() => filter = item.$1),
@@ -1789,24 +2041,180 @@ class _State extends State<CashSaleScreen> {
         else
           SliverPadding(
             padding: EdgeInsets.fromLTRB(
-              16,
+              padding,
               0,
-              16,
-              widget.cashServicesLauncher == null ? 16 : 88,
+              padding,
+              widget.phoneShell || widget.cashServicesLauncher == null
+                  ? 16
+                  : 88,
             ),
             sliver: SliverGrid.builder(
               gridDelegate: ProductGridDelegate(
                 context: context,
-                minTileWidth: compact ? 150 : 184,
-                tileHeight: compact ? 230 : 360,
+                minTileWidth: widget.phoneShell
+                    ? 136
+                    : compact
+                    ? 150
+                    : 184,
+                tileHeight: widget.phoneShell
+                    ? cardHeight
+                    : compact
+                    ? 230
+                    : 360,
                 spacing: compact ? 8 : 12,
               ),
               itemCount: shown.length,
-              itemBuilder: (_, i) =>
-                  compact ? _phoneProduct(shown[i]) : _product(shown[i]),
+              itemBuilder: (_, i) => widget.phoneShell
+                  ? _phoneTile(shown[i])
+                  : compact
+                  ? _phoneProduct(shown[i])
+                  : _product(shown[i]),
             ),
           ),
       ],
+    );
+  }
+
+  Widget _phoneTile(Product p) {
+    final colors = Theme.of(context).colorScheme;
+    final out = p.currentQuantity <= 0;
+    final low = p.currentQuantity <= p.minimumStockLevel;
+    final choices = options[p.id] ?? const <SellingOption>[];
+    final unit = choices.where((o) => o.isDefault).firstOrNull;
+    final price = money(unit?.priceCentavos ?? p.sellingPriceCentavos);
+    final lines = c.lines.where((line) => line.product.id == p.id);
+    final line = lines.singleOrNull;
+    final step =
+        !out &&
+        line != null &&
+        line.quantityScale == 1 &&
+        choices.length <= 1 &&
+        p.baseUnitCode != 'GRAM';
+    void add() => _addProduct(p);
+    return Card(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: lines.isEmpty
+            ? BorderSide(color: colors.outlineVariant)
+            : BorderSide(color: colors.primary, width: 2),
+      ),
+      child: InkWell(
+        onTap: out ? null : add,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: ColoredBox(
+                color: colors.surfaceContainerLow,
+                child: ProductImage(path: p.photoPath),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    p.name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13,
+                      height: 1.15,
+                    ),
+                  ),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      unit == null ? price : '$price / ${unit.name}',
+                      style: TextStyle(
+                        fontSize: 13,
+                        height: 1.25,
+                        color: colors.primary,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (step)
+              ColoredBox(
+                color: colors.primaryContainer,
+                child: Row(
+                  children: [
+                    IconButton(
+                      iconSize: 18,
+                      tooltip: 'Remove one ${p.name}',
+                      onPressed: () => _changeCart(() => c.decreaseLine(line)),
+                      icon: const Icon(Icons.remove),
+                    ),
+                    Expanded(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(line.quantityText),
+                      ),
+                    ),
+                    IconButton(
+                      iconSize: 18,
+                      tooltip: 'Add ${p.name}',
+                      onPressed: add,
+                      icon: const Icon(Icons.add),
+                    ),
+                  ],
+                ),
+              )
+            else
+              Row(
+                children: [
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      out
+                          ? 'Out of Stock'
+                          : low
+                          ? '${_stockText(p)} left'
+                          : _stockText(p),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        fontSize: 12,
+                        height: 1.15,
+                        color: out
+                            ? colors.error
+                            : low
+                            ? (Theme.of(context).brightness == Brightness.dark
+                                  ? Colors.orange.shade200
+                                  : Colors.orange.shade900)
+                            : colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                  if (!out)
+                    IconButton(
+                      style: IconButton.styleFrom(
+                        minimumSize: const Size.square(48),
+                      ),
+                      tooltip: 'Add ${p.name}',
+                      onPressed: add,
+                      icon: CircleAvatar(
+                        radius: 16,
+                        backgroundColor: colors.primary,
+                        child: Icon(
+                          Icons.add,
+                          size: 19,
+                          color: colors.onPrimary,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+          ],
+        ),
+      ),
     );
   }
 

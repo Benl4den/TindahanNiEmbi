@@ -1,3 +1,4 @@
+import 'package:tindahan_ni_embi/core/theme/phone_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -68,6 +69,7 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
+          builder: PhoneTheme.wrap,
           home: AppShell(
             database: db,
             appDatabase: app,
@@ -90,8 +92,11 @@ void main() {
       await tester.tap(find.text('Coffee'));
       await tester.pumpAndSettle();
       expect(find.text('1 item'), findsOneWidget);
-      await resize(320, 640);
+      await resize(280, 568);
       expect(columns(), 1);
+      await resize(320, 640);
+      expect(columns(), 2);
+      expect(find.byTooltip('Remove one Coffee'), findsOneWidget);
       await resize(844, 390);
       expect(find.byType(NavigationBar), findsOneWidget);
       expect(columns(), greaterThan(2));
@@ -102,6 +107,8 @@ void main() {
       tester.view.resetViewInsets();
       await resize(800, 1280);
       await resize(900, 1000);
+      expect(find.text('Popular'), findsNothing);
+      expect(find.byType(NavigationBar), findsNothing);
       expect(find.byTooltip('Collapse navigation'), findsOneWidget);
       expect(find.text('1 item'), findsOneWidget);
       await resize(900, 320);

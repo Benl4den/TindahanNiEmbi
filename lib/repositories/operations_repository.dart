@@ -298,6 +298,26 @@ class DailyClosingSnapshot {
   final DateTime closedAt;
 }
 
+enum SalesRange { today, week, month }
+
+typedef SalesPoint = ({DateTime at, int cents});
+
+class PhoneSalesReport {
+  const PhoneSalesReport({
+    required this.range,
+    required this.summary,
+    required this.points,
+    required this.salesCount,
+    required this.utangCount,
+    required this.utangAdded,
+  });
+  final SalesRange range;
+  final DailyClosingSummary summary;
+  final List<SalesPoint> points;
+  final int salesCount, utangCount, utangAdded;
+  int get total => summary.totalSales + summary.newUtang;
+}
+
 class OperationsRepository {
   const OperationsRepository(this.db);
   final Database db;
@@ -428,6 +448,89 @@ class OperationsRepository {
     return result;
   }
 
+  // Shared with Daily Closing so reversals stay in their actual posting period.
+  static const _cashMovements = '''
+      SELECT s.total_centavos amount,COALESCE(sp.payment_method_display,sp.payment_method,'CASH') method,s.occurred_at stamp
+      FROM cash_sales s LEFT JOIN sale_payments sp ON sp.cash_sale_id=s.id
+      WHERE s.status IN ('POSTED','REVERSED')
+      UNION ALL
+      SELECT -s.total_centavos,COALESCE(sp.payment_method_display,sp.payment_method,'CASH'),r.occurred_at
+      FROM transaction_reversals r JOIN cash_sales s ON s.id=r.cash_sale_id
+      LEFT JOIN sale_payments sp ON sp.cash_sale_id=s.id
+    ''';
+  static const _utangMovements = '''
+      SELECT total_centavos amount,occurred_at stamp FROM utang_transactions
+      WHERE status IN ('POSTED','REVERSED') AND COALESCE(is_existing_balance,0)=0
+      UNION ALL
+      SELECT -u.total_centavos,r.occurred_at FROM transaction_reversals r
+      JOIN utang_transactions u ON u.id=r.utang_transaction_id
+      WHERE COALESCE(u.is_existing_balance,0)=0
+    ''';
+
+  Future<PhoneSalesReport> phoneSales(SalesRange range, {DateTime? now}) =>
+      db.transaction((tx) async {
+        final local = (now ?? DateTime.now()).toLocal();
+        final hourly = range == SalesRange.today;
+        final firstDay = switch (range) {
+          SalesRange.today => local.day,
+          SalesRange.week => local.day - local.weekday + 1,
+          SalesRange.month => 1,
+        };
+        final start = DateTime(local.year, local.month, firstDay);
+        final end = DateTime(
+          local.year,
+          local.month,
+          local.day,
+          hourly ? local.hour + 1 : 24,
+        );
+        final args = [
+          start.toUtc().toIso8601String(),
+          end.toUtc().toIso8601String(),
+        ];
+        final summary = await _daily(tx, start, endDate: end);
+        // SQLite rounds fractional seconds when parsing timestamps. Strip
+        // fractions before grouping so 23:59:59.9999 stays on the right day.
+        final rows = await tx.rawQuery('''
+          WITH paid AS ($_cashMovements), credit AS ($_utangMovements),
+          sales AS (
+            SELECT stamp,amount FROM paid WHERE method IN ('CASH','GCASH','MAYA')
+            UNION ALL SELECT stamp,amount FROM credit
+          )
+          SELECT CAST(strftime('${hourly ? '%H' : '%d'}',substr(stamp,1,19),'localtime') AS INTEGER) bucket,
+            SUM(amount) amount FROM sales WHERE stamp>=? AND stamp<? GROUP BY bucket
+        ''', args);
+        final amounts = {
+          for (final row in rows) row['bucket'] as int: row['amount'] as int,
+        };
+        final points = List.generate(
+          hourly ? local.hour + 1 : local.day - firstDay + 1,
+          (i) {
+            final at = hourly
+                ? DateTime(local.year, local.month, local.day, i)
+                : DateTime(local.year, local.month, firstDay + i);
+            return (at: at, cents: amounts[hourly ? i : at.day] ?? 0);
+          },
+        );
+        final counts = (await tx.rawQuery('''
+          SELECT (SELECT COUNT(*) FROM cash_sales WHERE status='POSTED' AND occurred_at>=?1 AND occurred_at<?2) paid,
+            (SELECT COUNT(*) FROM utang_transactions WHERE status='POSTED' AND COALESCE(is_existing_balance,0)=0 AND occurred_at>=?1 AND occurred_at<?2) credit,
+            COALESCE(SUM(l.amount_change_centavos),0) existing,
+            COUNT(CASE WHEN l.entry_type='UTANG' AND u.status='POSTED' THEN 1 END) existing_count
+          FROM customer_ledger_entries l JOIN utang_transactions u ON u.id=l.utang_transaction_id
+          WHERE u.is_existing_balance=1 AND l.entry_type IN ('UTANG','UTANG_REVERSAL')
+          AND l.occurred_at>=?1 AND l.occurred_at<?2
+        ''', args)).single;
+        final credit = counts['credit']! as int;
+        return PhoneSalesReport(
+          range: range,
+          summary: summary,
+          points: points,
+          salesCount: (counts['paid']! as int) + credit,
+          utangCount: credit + (counts['existing_count']! as int),
+          utangAdded: summary.newUtang + (counts['existing']! as int),
+        );
+      });
+
   Future<DailyClosingSummary> daily(DateTime date, {DateTime? endDate}) =>
       db.transaction((tx) => _daily(tx, date, endDate: endDate));
 
@@ -443,15 +546,7 @@ class OperationsRepository {
             .toIso8601String();
     Future<Map<String, Object?>> one(String sql) =>
         source.rawQuery(sql, [start, end]).then((x) => x.single);
-    final cash = await one('''WITH movements AS (
-      SELECT s.total_centavos amount,COALESCE(sp.payment_method_display,sp.payment_method,'CASH') method,s.occurred_at stamp
-      FROM cash_sales s LEFT JOIN sale_payments sp ON sp.cash_sale_id=s.id
-      WHERE s.status IN ('POSTED','REVERSED')
-      UNION ALL
-      SELECT -s.total_centavos,COALESCE(sp.payment_method_display,sp.payment_method,'CASH'),r.occurred_at
-      FROM transaction_reversals r JOIN cash_sales s ON s.id=r.cash_sale_id
-      LEFT JOIN sale_payments sp ON sp.cash_sale_id=s.id
-    ) SELECT
+    final cash = await one('''WITH movements AS ($_cashMovements) SELECT
       COALESCE(SUM(CASE WHEN method='CASH' THEN amount ELSE 0 END),0) cash_total,
       COALESCE(SUM(CASE WHEN method='GCASH' THEN amount ELSE 0 END),0) gcash_total,
       COALESCE(SUM(CASE WHEN method='MAYA' THEN amount ELSE 0 END),0) maya_total,
@@ -459,15 +554,10 @@ class OperationsRepository {
       COALESCE(SUM(CASE WHEN method='GCASH' THEN 1 ELSE 0 END),0) gcash_count,
       COALESCE(SUM(CASE WHEN method='MAYA' THEN 1 ELSE 0 END),0) maya_count
       FROM movements WHERE stamp>=? AND stamp<?''');
-    final utang = await one('''WITH movements AS (
-      SELECT total_centavos amount,occurred_at stamp FROM utang_transactions
-      WHERE status IN ('POSTED','REVERSED') AND COALESCE(is_existing_balance,0)=0
-      UNION ALL
-      SELECT -u.total_centavos,r.occurred_at FROM transaction_reversals r
-      JOIN utang_transactions u ON u.id=r.utang_transaction_id
-      WHERE COALESCE(u.is_existing_balance,0)=0
-    ) SELECT COALESCE(SUM(amount),0) total,COUNT(*) count FROM movements
-    WHERE stamp>=? AND stamp<?''');
+    final utang = await one(
+      '''WITH movements AS ($_utangMovements) SELECT COALESCE(SUM(amount),0) total,COUNT(*) count FROM movements
+    WHERE stamp>=? AND stamp<?''',
+    );
     final pay = await one('''WITH movements AS (
       SELECT amount_centavos amount,COALESCE(payment_method_display,payment_method,'CASH') method,paid_at stamp
       FROM utang_payments WHERE status IN ('POSTED','REVERSED')

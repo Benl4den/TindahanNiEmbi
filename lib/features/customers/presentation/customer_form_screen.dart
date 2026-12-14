@@ -4,6 +4,7 @@ import '../../../widgets/app_back_navigation.dart';
 
 import '../../../core/constants/app_strings.dart';
 import '../../../models/customer.dart';
+import 'customer_layout.dart';
 import '../../../repositories/customer_repository.dart';
 
 class CustomerFormScreen extends StatefulWidget {
@@ -82,10 +83,13 @@ class _CustomerFormScreenState extends State<CustomerFormScreen> {
   Widget build(BuildContext context) => PageBackGuard(
     controllers: _c,
     busy: _saving,
-    child: _buildContent(context),
+    child: widget.compact
+        ? CustomerLayout(builder: _buildContent)
+        : _buildContent(context),
   );
 
   Widget _buildContent(BuildContext context) {
+    final small = widget.compact && isCustomerPhone(context);
     final form = Form(
       key: _key,
       child: Column(
@@ -97,11 +101,16 @@ class _CustomerFormScreenState extends State<CustomerFormScreen> {
             _field(3, AppStrings.address),
           ],
           _field(2, AppStrings.phone, phone: true),
-          _field(4, AppStrings.customerNotes, lines: 3),
-          const SizedBox(height: 8),
+          _field(4, AppStrings.customerNotes, lines: small ? 2 : 3),
+          SizedBox(height: small ? 0 : 8),
           LayoutBuilder(
             builder: (context, constraints) {
-              final narrow = constraints.maxWidth < 360;
+              final narrow = small
+                  ? constraints.maxWidth <
+                        (widget.customer == null ? 192 : 252) *
+                            MediaQuery.textScalerOf(context).scale(13) /
+                            13
+                  : constraints.maxWidth < 360;
               final cancel = OutlinedButton(
                 onPressed: _saving ? null : () => Navigator.maybePop(context),
                 child: const Text('Cancel'),
@@ -149,7 +158,7 @@ class _CustomerFormScreenState extends State<CustomerFormScreen> {
             maxHeight: availableHeight.clamp(240.0, double.infinity),
           ),
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
+            padding: EdgeInsets.all(small ? 16 : 24),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -160,7 +169,7 @@ class _CustomerFormScreenState extends State<CustomerFormScreen> {
                       : 'Edit Customer',
                   style: Theme.of(context).textTheme.headlineSmall,
                 ),
-                const SizedBox(height: 20),
+                SizedBox(height: small ? 12 : 20),
                 form,
               ],
             ),
@@ -194,23 +203,26 @@ class _CustomerFormScreenState extends State<CustomerFormScreen> {
     bool required = false,
     bool phone = false,
     int lines = 1,
-  }) => Padding(
-    padding: const EdgeInsets.only(bottom: 16),
-    child: TextFormField(
-      controller: _c[i],
-      maxLines: lines,
-      keyboardType: phone ? TextInputType.phone : TextInputType.text,
-      style: const TextStyle(fontSize: 20),
-      decoration: InputDecoration(
-        labelText: label,
-        border: const OutlineInputBorder(),
-        contentPadding: const EdgeInsets.all(20),
+  }) {
+    final small = widget.compact && isCustomerPhone(context);
+    return Padding(
+      padding: EdgeInsets.only(bottom: small ? 12 : 16),
+      child: TextFormField(
+        controller: _c[i],
+        maxLines: lines,
+        keyboardType: phone ? TextInputType.phone : TextInputType.text,
+        style: TextStyle(fontSize: small ? 14 : 20),
+        decoration: InputDecoration(
+          labelText: label,
+          border: const OutlineInputBorder(),
+          contentPadding: EdgeInsets.all(small ? 12 : 20),
+        ),
+        validator: required
+            ? (v) => v == null || v.trim().isEmpty
+                  ? AppStrings.requiredCategoryName
+                  : null
+            : null,
       ),
-      validator: required
-          ? (v) => v == null || v.trim().isEmpty
-                ? AppStrings.requiredCategoryName
-                : null
-          : null,
-    ),
-  );
+    );
+  }
 }

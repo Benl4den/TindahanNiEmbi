@@ -7,6 +7,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../core/constants/app_strings.dart';
 import '../core/theme/app_theme.dart';
+import '../core/theme/phone_theme.dart';
 import '../database/app_database.dart';
 import '../features/security/presentation/auth_gate.dart';
 import '../features/shell/presentation/app_shell.dart';
@@ -75,6 +76,7 @@ class _State extends State<TindahanNiEmbiApp> {
   Widget build(BuildContext context) => MaterialApp(
     title: AppStrings.appName,
     debugShowCheckedModeBanner: false,
+    builder: PhoneTheme.wrap,
     theme: AppTheme.light,
     darkTheme: AppTheme.dark,
     themeMode: switch (themePreference) {

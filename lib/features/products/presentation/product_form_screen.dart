@@ -1,3 +1,4 @@
+import 'package:tindahan_ni_embi/core/theme/phone_theme.dart';
 import 'dart:io';
 import 'dart:convert';
 import 'dart:async';
@@ -644,14 +645,14 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     ValueChanged<String>? onChanged,
   }) => TextFormField(
     controller: controller,
-    style: const TextStyle(fontSize: 20),
+    style: TextStyle(fontSize: PhoneTheme.isPhone(context) ? 14 : 20),
     keyboardType: money
         ? const TextInputType.numberWithOptions(decimal: true)
         : (controller == _name ? TextInputType.text : TextInputType.number),
     decoration: InputDecoration(
       labelText: label,
       border: const OutlineInputBorder(),
-      contentPadding: const EdgeInsets.all(20),
+      contentPadding: PhoneTheme.isPhone(context) ? null : const EdgeInsets.all(20),
       prefixText: money ? '₱ ' : null,
     ),
     onTap: controller == _name

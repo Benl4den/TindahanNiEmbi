@@ -1,3 +1,4 @@
+import 'package:tindahan_ni_embi/core/theme/phone_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -6,6 +7,7 @@ import 'package:tindahan_ni_embi/database/app_database.dart';
 import 'package:tindahan_ni_embi/features/security/presentation/auth_gate.dart';
 import 'package:tindahan_ni_embi/features/security/presentation/security_screen.dart';
 import 'package:tindahan_ni_embi/services/auth_service.dart';
+import 'package:tindahan_ni_embi/services/settings_service.dart';
 
 void main() {
   sqfliteFfiInit();
@@ -26,6 +28,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
+        builder: PhoneTheme.wrap,
         theme: AppTheme.light,
         home: AuthGate(auth: auth, builder: (_, _) => const SizedBox()),
       ),
@@ -34,7 +37,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
 
-    expect(find.text('Welcome back!'), findsOneWidget);
+    expect(find.textContaining('Welcome back,'), findsOneWidget);
     expect(find.text('Owner'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
@@ -57,34 +60,54 @@ void main() {
       final database = await tester.runAsync(() => app.database);
       final auth = _LayoutAuth(database!);
 
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.light,
-          home: AuthGate(auth: auth, builder: (_, _) => const SizedBox()),
-        ),
-      );
-      await _flushSqlite(tester);
-      await tester.pumpAndSettle();
-
-      for (final size in const [
-        Size(390, 844),
-        Size(844, 390),
-        Size(600, 340),
-        Size(320, 640),
-      ]) {
-        tester.view.physicalSize = size;
-        await tester.pumpAndSettle();
-        expect(find.text('Welcome back!'), findsOneWidget);
-        expect(
-          find.text('Ready  •  Data saved on this device'),
-          findsOneWidget,
+      for (final theme in [AppTheme.light, AppTheme.dark]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            builder: PhoneTheme.wrap,
+            theme: theme,
+            home: AuthGate(auth: auth, builder: (_, _) => const SizedBox()),
+          ),
         );
-        await tester.ensureVisible(find.text('Unlock'));
+        await _flushSqlite(tester);
         await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-      }
 
-      await tester.ensureVisible(find.text('1'));
+        for (final size in const [
+          Size(360, 640),
+          Size(390, 844),
+          Size(900, 1200),
+          Size(1280, 800),
+          Size(844, 390),
+          Size(600, 340),
+          Size(320, 640),
+        ]) {
+          tester.view.physicalSize = size;
+          await tester.pumpAndSettle();
+          expect(find.textContaining('Welcome back,'), findsOneWidget);
+          expect(find.text('Unlock'), findsNothing);
+          expect(find.text('Switch Account').hitTestable(), findsOneWidget);
+          for (var digit = 0; digit <= 9; digit++) {
+            expect(find.text('$digit').hitTestable(), findsOneWidget);
+          }
+          expect(
+            find.byIcon(Icons.backspace_outlined).hitTestable(),
+            findsOneWidget,
+          );
+          expect(
+            tester.getTopLeft(find.text('TindaSari PH')).dy,
+            greaterThanOrEqualTo(48),
+          );
+          expect(
+            tester.getBottomLeft(find.text('Switch Account')).dy,
+            lessThanOrEqualTo(size.height - 24),
+          );
+          expect(
+            tester.getCenter(find.text('3')).dx -
+                tester.getCenter(find.text('1')).dx,
+            lessThanOrEqualTo(267),
+          );
+          expect(tester.takeException(), isNull);
+        }
+      }
       await tester.tap(find.text('1'));
       await tester.pump();
       expect(
@@ -96,6 +119,141 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'account switching clears digits, rejects incorrect PIN and signs in once',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 640);
+      addTearDown(tester.view.reset);
+      addTearDown(() => CurrentActor.staffName = null);
+      final app = AppDatabase(
+        factory: databaseFactoryFfi,
+        databasePath: inMemoryDatabasePath,
+      );
+      addTearDown(app.close);
+      final db = (await tester.runAsync(() => app.database))!;
+      final auth = AuthService(db);
+      await tester.runAsync(() async {
+        await SettingsService(db).saveStoreProfile(
+          const StoreProfile(storeName: 'Corner Shop', ownerName: 'Pachot'),
+        );
+        await auth.setPin(UserRole.owner, '2468');
+        await auth.addStaff('Liza', '3759');
+        final inactive = await auth.addStaff('Inactive', '9876');
+        await auth.setStaffActive(inactive, false);
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: PhoneTheme.wrap,
+          theme: AppTheme.dark,
+          home: AuthGate(
+            auth: auth,
+            builder: (role, lock) => TextButton(
+              onPressed: lock,
+              child: Text('Session ${role.name}'),
+            ),
+          ),
+        ),
+      );
+      await _flushSqlite(tester);
+      await tester.pumpAndSettle();
+      expect(find.text('Welcome back, Pachot'), findsOneWidget);
+      expect(find.text('P'), findsOneWidget);
+      Future<void> enter(String digits) async {
+        for (final digit in digits.split('')) {
+          await tester.tap(find.text(digit));
+          await tester.pump();
+        }
+      }
+
+      Future<void> waitFor(String label) async {
+        for (var i = 0; i < 80 && find.text(label).evaluate().isEmpty; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 60)),
+          );
+          await tester.pump();
+        }
+        expect(find.text(label), findsOneWidget);
+      }
+
+      await enter('12');
+      await tester.tap(find.byIcon(Icons.backspace_outlined));
+      await tester.pump();
+      expect(find.bySemanticsLabel('1 PIN digits entered'), findsOneWidget);
+      await tester.tap(find.text('Switch Account'));
+      await tester.pumpAndSettle();
+      expect(find.text('Inactive'), findsNothing);
+      await tester.tap(find.text('Liza'));
+      await tester.pumpAndSettle();
+      expect(find.text('Welcome back, Liza'), findsOneWidget);
+      expect(find.bySemanticsLabel('0 PIN digits entered'), findsOneWidget);
+      await enter('2468');
+      await tester.tap(find.text('5'));
+      await waitFor('Incorrect PIN. Try again.');
+      expect(find.bySemanticsLabel('4 PIN digits entered'), findsOneWidget);
+      expect(await tester.runAsync(() => auth.remainingAttempts), 4);
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.bySemanticsLabel('0 PIN digits entered'), findsOneWidget);
+      await enter('3759');
+      await waitFor('Session staff');
+      expect(CurrentActor.staffName, 'Liza');
+      final logins = await tester.runAsync(
+        () => db.query('activity_logs', where: "event_type='AUTH_LOGIN'"),
+      );
+      expect(logins, hasLength(1));
+      await tester.tap(find.text('Session staff'));
+      await tester.pump();
+      await _flushSqlite(tester);
+      expect(find.text('Welcome back, Pachot'), findsOneWidget);
+      await enter('2468');
+      await waitFor('Session owner');
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets('long names and large text can scroll on a very short phone', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(280, 480);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final app = AppDatabase(
+      factory: databaseFactoryFfi,
+      databasePath: inMemoryDatabasePath,
+    );
+    addTearDown(app.close);
+    final db = (await tester.runAsync(() => app.database))!;
+    const name = 'Élise Maria Dela Cruz Santos Rodriguez';
+    await tester.runAsync(
+      () => SettingsService(db).saveStoreProfile(
+        const StoreProfile(storeName: 'Corner Shop', ownerName: name),
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: PhoneTheme.wrap,
+        theme: AppTheme.light,
+        home: AuthGate(
+          auth: _LayoutAuth(db),
+          builder: (_, _) => const SizedBox(),
+        ),
+      ),
+    );
+    await _flushSqlite(tester);
+    await tester.pumpAndSettle();
+    expect(find.text('É'), findsOneWidget);
+    expect(find.text('Welcome back, $name'), findsOneWidget);
+    await tester.ensureVisible(find.text('Switch Account'));
+    await tester.pumpAndSettle();
+    expect(find.text('Switch Account').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('staff controls and staff form fit compact Android phones', (
     tester,
@@ -221,6 +379,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
+        builder: PhoneTheme.wrap,
         theme: AppTheme.light,
         home: AuthGate(
           auth: auth,
@@ -236,7 +395,7 @@ void main() {
     await _flushSqlite(tester);
     await tester.pumpAndSettle();
 
-    expect(find.text('Welcome back!'), findsOneWidget);
+    expect(find.textContaining('Welcome back,'), findsOneWidget);
     expect(find.text('Set Owner PIN'), findsNothing);
   });
 
@@ -256,6 +415,7 @@ void main() {
     final auth = _FirstSetupAuth(database!);
     await tester.pumpWidget(
       MaterialApp(
+        builder: PhoneTheme.wrap,
         home: AuthGate(
           auth: auth,
           builder: (_, lock) => Builder(
@@ -285,7 +445,7 @@ void main() {
     await tester.tap(find.text('Lock From Details'));
     await _flushSqlite(tester);
     await tester.pumpAndSettle();
-    expect(find.text('Welcome back!'), findsOneWidget);
+    expect(find.textContaining('Welcome back,'), findsOneWidget);
     expect(find.text('Lock From Details'), findsNothing);
     expect(tester.takeException(), isNull);
   });

@@ -1,3 +1,4 @@
+import 'package:tindahan_ni_embi/core/theme/phone_theme.dart';
 import 'package:flutter/material.dart';
 
 import '../../../widgets/app_back_navigation.dart';
@@ -101,11 +102,11 @@ class _CategoryFormScreenState extends State<CategoryFormScreen> {
                       controller: _nameController,
                       autofocus: true,
                       textCapitalization: TextCapitalization.words,
-                      style: const TextStyle(fontSize: 22),
-                      decoration: const InputDecoration(
+                      style: TextStyle(fontSize: PhoneTheme.isPhone(context) ? 14 : 22),
+                      decoration: InputDecoration(
                         labelText: AppStrings.categoryName,
-                        border: OutlineInputBorder(),
-                        contentPadding: EdgeInsets.all(20),
+                        border: const OutlineInputBorder(),
+                        contentPadding: PhoneTheme.isPhone(context) ? null : const EdgeInsets.all(20),
                       ),
                       validator: (value) =>
                           value == null || value.trim().isEmpty

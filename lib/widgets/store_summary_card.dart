@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../core/theme/phone_theme.dart';
+
 /// Compact, responsive summary treatment shared by the owner overview screens.
 class StoreSummaryCard extends StatelessWidget {
   const StoreSummaryCard({
@@ -19,7 +21,9 @@ class StoreSummaryCard extends StatelessWidget {
     final theme = Theme.of(context);
     final dark = theme.brightness == Brightness.dark;
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: PhoneTheme.isPhone(context)
+          ? const EdgeInsets.all(12)
+          : const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: dark
             ? theme.colorScheme.surfaceContainer
@@ -138,7 +142,9 @@ class StoreSummaryHero extends StatelessWidget {
       ],
     );
     return Container(
-      padding: const EdgeInsets.all(22),
+      padding: PhoneTheme.isPhone(context)
+          ? const EdgeInsets.all(14)
+          : const EdgeInsets.all(22),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(18),
         gradient: LinearGradient(

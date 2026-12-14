@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tindahan_ni_embi/core/theme/app_theme.dart';
+import 'package:tindahan_ni_embi/core/theme/phone_theme.dart';
 import 'package:tindahan_ni_embi/features/cash_sales/presentation/cash_sale_screen.dart';
 import 'package:tindahan_ni_embi/models/payment_method.dart';
 import 'package:tindahan_ni_embi/models/product.dart';
@@ -256,6 +258,101 @@ void main() {
     );
   });
 
+  testWidgets('phone cart scrolls independently above checkout', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(430, 932);
+    tester.view.padding = const FakeViewPadding(top: 24, bottom: 24);
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final now = DateTime.utc(2026);
+    final products = [
+      for (int id = 1; id <= 8; id++)
+        Product(
+          id: id,
+          categoryId: 1,
+          name: 'Coffee $id',
+          photoPath: '',
+          purchasePriceCentavos: 500,
+          sellingPriceCentavos: 1000,
+          currentQuantity: 10,
+          minimumStockLevel: 1,
+          isArchived: false,
+          createdAt: now,
+          updatedAt: now,
+        ),
+    ];
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: PhoneTheme.wrap,
+        theme: AppTheme.dark,
+        home: Scaffold(
+          body: CashSaleScreen(
+            embedded: true,
+            phoneShell: true,
+            products: products,
+            saveSale: (_) async => 1,
+            onUtang: (_) async => false,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (final product in products) {
+      await tester.ensureVisible(find.text(product.name));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(product.name));
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.text('8 items'));
+    await tester.pumpAndSettle();
+
+    final clear = find.widgetWithText(OutlinedButton, 'Clear Sale');
+    for (final size in const [Size(430, 932), Size(360, 640), Size(640, 360)]) {
+      tester.view.physicalSize = size;
+      await tester.pumpAndSettle();
+      final list = find.byType(ListView);
+      await tester.drag(list, const Offset(0, 900));
+      await tester.pumpAndSettle();
+      final first = find.ancestor(
+        of: find.text('Coffee 1'),
+        matching: find.byType(Card),
+      );
+      expect(tester.getSize(first).height, lessThanOrEqualTo(110));
+      final controls = [
+        find.text('Add more products'),
+        find.text('Total (8 items)'),
+        find.text('Complete Sale'),
+        find.text('UTANG'),
+        clear,
+      ];
+      final positions = controls.map((f) => tester.getCenter(f)).toList();
+      expect(
+        tester.getBottomLeft(clear).dy,
+        lessThanOrEqualTo(size.height - 24),
+      );
+      if (size.width < size.height) {
+        expect(tester.getBottomLeft(clear).dy, greaterThan(size.height - 40));
+      }
+      await tester.drag(list, const Offset(0, -900));
+      await tester.pumpAndSettle();
+      expect(find.text('Coffee 1').hitTestable(), findsNothing);
+      expect(find.text('Coffee 8').hitTestable(), findsOneWidget);
+      for (final (i, control) in controls.indexed) {
+        expect(control.hitTestable(), findsOneWidget, reason: '$size $control');
+        expect(tester.getCenter(control), positions[i]);
+      }
+      expect(tester.takeException(), isNull);
+    }
+    tester.view.physicalSize = const Size(320, 568);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(clear);
+    await tester.pumpAndSettle();
+    expect(clear.hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
   testWidgets(
     'embedded phone Sales keeps one cart across grid and Current Sale',
     (tester) async {
@@ -280,9 +377,12 @@ void main() {
       final visibility = <bool>[];
       await tester.pumpWidget(
         MaterialApp(
+          theme: AppTheme.light,
           home: Scaffold(
             body: CashSaleScreen(
               embedded: true,
+              phoneShell: true,
+              onUtang: (_) async => false,
               products: [product],
               saveSale: (_) async => 1,
               onPhoneDetailVisibilityChanged: visibility.add,
@@ -308,7 +408,47 @@ void main() {
       await tester.tap(find.text('1 item'));
       await tester.pump();
       expect(find.text('₱20.00'), findsWidgets);
+      tester.view.padding = const FakeViewPadding(top: 24, bottom: 24);
+      addTearDown(tester.view.resetPadding);
+      for (final width in [360.0, 320.0, 280.0]) {
+        tester.view.physicalSize = Size(width, 640);
+        await tester.pumpAndSettle();
+        final primary = find.text('Complete Sale');
+        final credit = find.text('UTANG');
+        final clear = find.text('Clear Sale');
+        for (final action in [primary, credit, clear]) {
+          expect(action.hitTestable(), findsOneWidget, reason: 'width $width');
+        }
+        expect(
+          tester.getCenter(credit).dy,
+          closeTo(tester.getCenter(clear).dy, 1),
+        );
+        expect(
+          tester.getCenter(credit).dx,
+          lessThan(tester.getCenter(clear).dx),
+        );
+        expect(
+          tester.getBottomLeft(primary).dy,
+          lessThan(tester.getTopLeft(clear).dy),
+        );
+        expect(
+          tester
+              .getBottomLeft(find.widgetWithText(OutlinedButton, 'Clear Sale'))
+              .dy,
+          lessThan(640 - 24),
+        );
+        expect(tester.takeException(), isNull);
+      }
+      tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       tester.view.physicalSize = const Size(320, 700);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Clear Sale'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getCenter(find.text('UTANG')).dy,
+        lessThan(tester.getCenter(find.text('Clear Sale')).dy),
+      );
       await tester.pump();
       expect(tester.takeException(), isNull);
       tester.view.physicalSize = const Size(280, 700);

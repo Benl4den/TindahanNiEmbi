@@ -1,3 +1,4 @@
+import 'package:tindahan_ni_embi/core/theme/phone_theme.dart';
 import 'package:flutter/material.dart';
 
 import '../../../repositories/inventory_repository.dart';
@@ -57,7 +58,8 @@ class _State extends State<RestockScreen> {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Restock')),
     body: LayoutBuilder(
-      builder: (_, viewport) => viewport.maxWidth < 600
+      builder: (_, viewport) =>
+          viewport.maxWidth < 600 || PhoneTheme.isPhone(context)
           ? _compactBody()
           : Column(
               children: [
@@ -489,8 +491,8 @@ class _State extends State<RestockScreen> {
                       Text(label),
                       Text(
                         '$value',
-                        style: const TextStyle(
-                          fontSize: 28,
+                        style: TextStyle(
+                          fontSize: PhoneTheme.isPhone(context) ? 20 : 28,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
