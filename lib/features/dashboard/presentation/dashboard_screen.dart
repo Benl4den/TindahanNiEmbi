@@ -16,7 +16,7 @@ import '../../help/help_button.dart';
 import '../../help/help_content.dart';
 import '../../shell/app_destination.dart';
 
-class DashboardScreen extends StatelessWidget {
+class DashboardScreen extends StatefulWidget {
   const DashboardScreen({
     super.key,
     required this.database,
@@ -27,23 +27,34 @@ class DashboardScreen extends StatelessWidget {
   final Database database;
   final void Function(AppDestination) navigate;
   final int refreshRevision;
+  final bool? phoneShell;
+
+  @override
+  State<DashboardScreen> createState() => _DashboardScreenState();
+}
+
+class _DashboardScreenState extends State<DashboardScreen> {
+  SalesRange range = SalesRange.today;
+
   @override
   Widget build(BuildContext context) {
-    if (phoneShell ?? (MediaQuery.sizeOf(context).width < 600)) {
+    if (widget.phoneShell ?? (MediaQuery.sizeOf(context).width < 600)) {
       return PhoneDashboard(
-        database: database,
-        navigate: navigate,
-        refreshRevision: refreshRevision,
+        database: widget.database,
+        navigate: widget.navigate,
+        refreshRevision: widget.refreshRevision,
+        initialRange: range,
+        onRangeChanged: (value) => range = value,
       );
     }
     return _TabletDashboard(
-      database: database,
-      navigate: navigate,
-      refreshRevision: refreshRevision,
+      database: widget.database,
+      navigate: widget.navigate,
+      refreshRevision: widget.refreshRevision,
+      initialRange: range,
+      onRangeChanged: (value) => range = value,
     );
   }
-
-  final bool? phoneShell;
 }
 
 class _TabletDashboard extends StatefulWidget {
@@ -51,7 +62,11 @@ class _TabletDashboard extends StatefulWidget {
     required this.database,
     required this.navigate,
     required this.refreshRevision,
+    required this.initialRange,
+    required this.onRangeChanged,
   });
+  final SalesRange initialRange;
+  final ValueChanged<SalesRange> onRangeChanged;
   final Database database;
   final void Function(AppDestination) navigate;
   final int refreshRevision;
@@ -60,7 +75,7 @@ class _TabletDashboard extends StatefulWidget {
 }
 
 class _DashboardState extends State<_TabletDashboard> {
-  int period = 0;
+  late int period = widget.initialRange.index;
   late Future<List<Object>> data;
   late Future<String> storeName;
   late DateTime start, end;
@@ -292,6 +307,7 @@ class _DashboardState extends State<_TabletDashboard> {
             showSelectedIcon: false,
             onSelectionChanged: (selection) => setState(() {
               period = selection.single;
+              widget.onRangeChanged(SalesRange.values[period]);
               reload();
             }),
             style: ButtonStyle(

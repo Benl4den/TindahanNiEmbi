@@ -1,3 +1,4 @@
+import 'package:tindahan_ni_embi/core/theme/tablet_theme.dart';
 import 'package:tindahan_ni_embi/core/theme/phone_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -336,7 +337,7 @@ class _GCashScreenState extends State<GCashScreen> {
                 if (entries.isEmpty)
                   Card(
                     child: Padding(
-                      padding: const EdgeInsets.all(32),
+                      padding: TabletTheme.pagePadding(context, 32),
                       child: Center(child: Text('No $wallet activity yet.')),
                     ),
                   )

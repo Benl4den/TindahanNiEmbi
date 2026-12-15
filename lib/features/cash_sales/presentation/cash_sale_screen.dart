@@ -241,7 +241,6 @@ class _State extends State<CashSaleScreen> {
   @override
   void didUpdateWidget(covariant CashSaleScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!widget.phoneShell && filter == 'FREQUENT') filter = 'ALL';
     final active = widget.products.where((x) => !x.isArchived).toList();
     if (!identical(widget.products, oldWidget.products)) {
       final lines = c.lines;
@@ -1977,7 +1976,7 @@ class _State extends State<CashSaleScreen> {
                   children: [
                     for (final item in <(String, String)>[
                       ('ALL', 'All'),
-                      if (widget.phoneShell) ('FREQUENT', 'Popular'),
+                      ('FREQUENT', 'Popular'),
                       if (widget.selectaProductIds.isNotEmpty)
                         ('SELECTA', 'Selecta'),
                       ...widget.categoryNames.entries.map(
@@ -2642,8 +2641,10 @@ class _State extends State<CashSaleScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
                       children: [
                         const Text(
                           'TOTAL',

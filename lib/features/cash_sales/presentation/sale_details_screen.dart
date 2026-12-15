@@ -1,3 +1,4 @@
+import 'package:tindahan_ni_embi/core/theme/tablet_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -42,7 +43,7 @@ class SaleDetailsScreen extends StatelessWidget {
         if (!s.hasData) return const Center(child: CircularProgressIndicator());
         final d = s.data!, local = d.sale.occurredAt.toLocal();
         return ListView(
-          padding: const EdgeInsets.all(24),
+          padding: TabletTheme.pagePadding(context, 24),
           children: [
             Text(
               displayRecordReference(d.sale.reference),

@@ -23,7 +23,11 @@ class PhoneDashboard extends StatefulWidget {
     required this.database,
     required this.navigate,
     required this.refreshRevision,
+    this.initialRange = SalesRange.today,
+    this.onRangeChanged,
   });
+  final SalesRange initialRange;
+  final ValueChanged<SalesRange>? onRangeChanged;
   final Database database;
   final ValueChanged<AppDestination> navigate;
   final int refreshRevision;
@@ -36,7 +40,7 @@ typedef _Overview = (StoreProfile, OwnedInventoryHealth, PhoneSalesReport);
 
 class _PhoneDashboardState extends State<PhoneDashboard>
     with WidgetsBindingObserver {
-  SalesRange range = SalesRange.today;
+  late SalesRange range = widget.initialRange;
   _Overview? overview;
   bool hidden = true, failed = false, saving = false;
   Timer? boundary;
@@ -181,6 +185,7 @@ class _PhoneDashboardState extends State<PhoneDashboard>
                               onChange: (next) {
                                 if (range == next) return;
                                 setState(() => range = next);
+                                widget.onRangeChanged?.call(next);
                                 _load(periodOnly: true);
                               },
                             ),

@@ -1,3 +1,5 @@
+import 'package:tindahan_ni_embi/core/theme/tablet_theme.dart';
+import '../../../core/layout/tablet_layout.dart';
 import 'package:flutter/material.dart';
 
 import '../../../widgets/app_back_navigation.dart';
@@ -185,10 +187,10 @@ class _CustomerFormScreenState extends State<CustomerFormScreen> {
       ),
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(28),
+          padding: TabletTheme.pagePadding(context, 28),
           child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 720),
+              constraints: TabletLayout.customerForm,
               child: form,
             ),
           ),

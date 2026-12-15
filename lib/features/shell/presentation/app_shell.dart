@@ -1,3 +1,5 @@
+import '../../../core/layout/tablet_layout.dart';
+
 import 'dart:io';
 
 import '../../../widgets/brand_logo.dart';
@@ -328,8 +330,7 @@ class _State extends State<AppShell> {
     super.didChangeDependencies();
     if (!_phoneLandingSet) {
       _phoneLandingSet = true;
-      if (MediaQuery.sizeOf(context).width < 900 &&
-          widget.role == UserRole.owner) {
+      if (!TabletLayout.usesSidebar(context) && widget.role == UserRole.owner) {
         selected = AppDestination.dashboard;
       }
     }
@@ -377,7 +378,7 @@ class _State extends State<AppShell> {
     try {
       if (await _backController.handleBack() || !mounted) return;
       if (_phoneOpenedFromMore &&
-          MediaQuery.sizeOf(context).width < 900 &&
+          !TabletLayout.usesSidebar(context) &&
           selected != AppDestination.more) {
         _select(AppDestination.more);
         return;
@@ -394,7 +395,8 @@ class _State extends State<AppShell> {
 
   @override
   Widget build(BuildContext context) {
-    final wide = MediaQuery.sizeOf(context).width >= 900;
+    final wide = TabletLayout.usesSidebar(context);
+    final layout = TabletLayout(MediaQuery.sizeOf(context));
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     final navigation = <AppDestination, NavigationDestination>{
       AppDestination.dashboard: const NavigationDestination(
@@ -495,12 +497,37 @@ class _State extends State<AppShell> {
     }
     final body = _body(wide);
     final scaffold = Scaffold(
+      drawerEnableOpenDragGesture: false,
+      drawer: wide && layout.compact
+          ? Drawer(
+              width: layout.panelWidth + 2 * layout.margin,
+              child: Builder(
+                builder: (context) => _sidebar(
+                  navigation,
+                  layout,
+                  expanded: true,
+                  togglePanel: () => Scaffold.of(context).closeDrawer(),
+                  select: (destination) {
+                    Scaffold.of(context).closeDrawer();
+                    _select(destination);
+                  },
+                ),
+              ),
+            )
+          : null,
       body: Row(
         children: [
           if (wide)
             StatefulBuilder(
-              builder: (_, updateSidebar) =>
-                  _sidebar(navigation, updateSidebar),
+              builder: (context, updateSidebar) => _sidebar(
+                navigation,
+                layout,
+                expanded: !layout.compact && railExpanded,
+                togglePanel: layout.compact
+                    ? Scaffold.of(context).openDrawer
+                    : () => updateSidebar(() => railExpanded = !railExpanded),
+                select: _select,
+              ),
             ),
           if (wide) const VerticalDivider(width: 1),
           Expanded(
@@ -835,16 +862,19 @@ class _State extends State<AppShell> {
 
   Widget _sidebar(
     Map<AppDestination, NavigationDestination> navigation,
-    StateSetter updateSidebar,
-  ) {
+    TabletLayout layout, {
+    required bool expanded,
+    required VoidCallback togglePanel,
+    required ValueChanged<AppDestination> select,
+  }) {
     final colors = Theme.of(context).colorScheme;
     final semantic = context.semanticColors;
     Widget toggle() => IconButton.filledTonal(
-      tooltip: railExpanded ? 'Collapse navigation' : 'Expand navigation',
+      tooltip: expanded ? 'Collapse navigation' : 'Expand navigation',
       style: IconButton.styleFrom(backgroundColor: colors.primaryContainer),
-      onPressed: () => updateSidebar(() => railExpanded = !railExpanded),
+      onPressed: togglePanel,
       icon: AnimatedRotation(
-        turns: railExpanded ? 0 : .5,
+        turns: expanded ? 0 : .5,
         duration: const Duration(milliseconds: 250),
         child: Icon(Icons.keyboard_double_arrow_left, color: colors.primary),
       ),
@@ -852,8 +882,8 @@ class _State extends State<AppShell> {
     return AnimatedContainer(
       duration: const Duration(milliseconds: 250),
       curve: Curves.easeInOutCubic,
-      width: railExpanded ? 292 : 88,
-      margin: const EdgeInsets.all(8),
+      width: expanded ? layout.panelWidth : layout.railWidth,
+      margin: EdgeInsets.all(layout.margin),
       decoration: BoxDecoration(
         color: semantic.sidebar,
         borderRadius: BorderRadius.circular(22),
@@ -928,7 +958,7 @@ class _State extends State<AppShell> {
                           borderRadius: BorderRadius.circular(14),
                           child: InkWell(
                             borderRadius: BorderRadius.circular(14),
-                            onTap: () => _select(target),
+                            onTap: () => select(target),
                             child: SizedBox(
                               height: 52,
                               child: Row(
@@ -939,7 +969,7 @@ class _State extends State<AppShell> {
                                   if (expanded) const SizedBox(width: 14),
                                   IconTheme(
                                     data: IconThemeData(
-                                      size: 27,
+                                      size: layout.navigationIconSize,
                                       color: active
                                           ? colors.primary
                                           : colors.onSurface,
@@ -965,7 +995,7 @@ class _State extends State<AppShell> {
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
-                                          fontSize: 15,
+                                          fontSize: layout.navigationFontSize,
                                           fontWeight: active
                                               ? FontWeight.w700
                                               : FontWeight.w600,

@@ -1,3 +1,4 @@
+import 'package:tindahan_ni_embi/core/theme/tablet_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -1767,7 +1768,7 @@ class _LoanManagementScreenState extends State<LoanManagementScreen> {
             if (entries.isEmpty)
               SliverToBoxAdapter(
                 child: Padding(
-                  padding: const EdgeInsets.all(24),
+                  padding: TabletTheme.pagePadding(context, 24),
                   child: Center(child: Text(emptyMessage)),
                 ),
               )

@@ -85,6 +85,14 @@ void main() {
         tester.getCenter(find.text('Cancel')).dy,
         tester.getCenter(find.text('Save')).dy,
       );
+      await tester.enterText(find.byType(TextFormField).first, 'Draft customer');
+      for (final size in [const Size(600, 960), const Size(960, 600), const Size(360, 640)]) {
+        tester.view.physicalSize = size;
+        await tester.pumpAndSettle();
+        expect(find.text('Draft customer'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
+      await tester.enterText(find.byType(TextFormField).first, '');
       tester.view.viewInsets = const FakeViewPadding(bottom: 280);
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('Save'));
@@ -178,7 +186,7 @@ void main() {
       tester.view.physicalSize = size;
       await tester.pumpAndSettle();
       expect(find.text('Outstanding UTANG'), findsOneWidget);
-      expect(find.text('Customers'), findsOneWidget);
+      expect(find.text(size.width == 800 ? 'Add New Customer' : 'Customers'), findsOneWidget);
       expect(find.text('Erwin'), findsOneWidget);
       if (size.width == 360) {
         expect(find.text('Erwin').hitTestable(), findsOneWidget);

@@ -1,3 +1,4 @@
+import '../../../core/layout/tablet_layout.dart';
 import 'package:tindahan_ni_embi/core/theme/phone_theme.dart';
 import 'dart:io';
 import 'dart:convert';
@@ -277,7 +278,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
           padding: EdgeInsets.all(compact ? 16 : 28),
           child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 760),
+              constraints: TabletLayout.productForm,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [

@@ -295,7 +295,13 @@ void main() {
           findsOneWidget,
         );
       }
-      tester.view.physicalSize = const Size(800, 1280);
+      for (final size in [const Size(480, 800), const Size(800, 1280)]) {
+        tester.view.physicalSize = size;
+        await tester.pump();
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 150)));
+        await tester.pumpAndSettle();
+      }
+      expect(find.text('Total Sales • This Month'), findsOneWidget);
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.dark,

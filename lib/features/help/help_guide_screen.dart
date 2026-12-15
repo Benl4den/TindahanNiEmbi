@@ -1,3 +1,4 @@
+import 'package:tindahan_ni_embi/core/theme/tablet_theme.dart';
 import 'package:flutter/material.dart';
 
 import 'help_content.dart';
@@ -106,7 +107,7 @@ class HelpArticleScreen extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(article.title)),
     body: ListView(
-      padding: const EdgeInsets.all(24),
+      padding: TabletTheme.pagePadding(context, 24),
       children: [
         Icon(
           article.icon,

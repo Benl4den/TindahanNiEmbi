@@ -69,6 +69,7 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
+          darkTheme: ThemeData.dark(),
           builder: PhoneTheme.wrap,
           home: AppShell(
             database: db,
@@ -87,6 +88,8 @@ void main() {
       await settleDatabase();
       final originalPage = tester.state(find.byType(CashSaleScreen));
       expect(columns(), 2);
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Drinks'));
+      await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'Coff');
       await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.text('Coffee'));
@@ -105,6 +108,55 @@ void main() {
       expect(find.byType(NavigationBar), findsNothing);
       expect(tester.takeException(), isNull);
       tester.view.resetViewInsets();
+      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+      for (final scale in [1.0, 1.3, 1.5]) {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        tester.platformDispatcher.platformBrightnessTestValue = scale == 1.3
+            ? Brightness.dark
+            : Brightness.light;
+        for (final size in const [
+          Size(960, 600),
+          Size(1024, 600),
+          Size(1024, 768),
+          Size(1280, 800),
+          Size(1366, 1024),
+          Size(1440, 900),
+          Size(1600, 1000),
+          Size(1920, 1200),
+        ]) {
+          for (final window in [size, size.flipped]) {
+            await resize(window.width, window.height);
+            expect(find.byType(NavigationBar), findsNothing);
+            expect(
+              tester.state(find.byType(CashSaleScreen)),
+              same(originalPage),
+            );
+          }
+        }
+      }
+      expect(
+        tester
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Drinks'))
+            .selected,
+        isTrue,
+      );
+      await resize(600, 960);
+      await tester.tap(find.byTooltip('Expand navigation'));
+      await tester.pumpAndSettle();
+      expect(find.byType(Drawer), findsOneWidget);
+      expect(
+        find.byTooltip('Collapse navigation').hitTestable(),
+        findsOneWidget,
+      );
+      await tester.tap(find.byTooltip('Collapse navigation'));
+      await tester.pumpAndSettle();
+      tester.view.viewInsets = const FakeViewPadding(bottom: 460);
+      await resize(640, 450);
+      expect(find.byType(NavigationBar), findsNothing);
+      tester.view.resetViewInsets();
+      await resize(480, 600);
+      expect(find.byType(NavigationBar), findsOneWidget);
+      tester.platformDispatcher.textScaleFactorTestValue = 1;
       await resize(800, 1280);
       await resize(900, 1000);
       expect(find.text('Popular'), findsNothing);

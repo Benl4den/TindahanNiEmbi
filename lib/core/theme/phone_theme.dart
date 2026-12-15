@@ -1,3 +1,6 @@
+import '../layout/tablet_layout.dart';
+import 'tablet_theme.dart';
+
 import 'package:flutter/material.dart';
 
 /// Decide before the sidebar reduces the workspace's MediaQuery width.
@@ -7,14 +10,16 @@ class PhoneTheme extends InheritedWidget {
 
   static bool isPhone(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<PhoneTheme>()?.phone ??
-      MediaQuery.sizeOf(context).width < 900;
+      !TabletLayout.usesSidebar(context);
 
   static Widget wrap(BuildContext context, Widget? child) {
     final phone = isPhone(context);
     return PhoneTheme._(
       phone: phone,
       child: Theme(
-        data: phone ? compact(context) : Theme.of(context),
+        data: phone
+            ? compact(context)
+            : TabletTheme.from(context),
         child: child!,
       ),
     );

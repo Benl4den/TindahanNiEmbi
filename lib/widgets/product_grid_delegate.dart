@@ -1,3 +1,5 @@
+import '../core/layout/tablet_layout.dart';
+
 import 'dart:math' as math;
 
 import 'package:flutter/rendering.dart';
@@ -19,12 +21,13 @@ class ProductGridDelegate extends SliverGridDelegate {
 
   @override
   SliverGridLayout getLayout(SliverConstraints constraints) {
-    final count =
-        ((constraints.crossAxisExtent + spacing) /
-                (minTileWidth * scale + spacing))
-            .floor();
+    final count = TabletLayout.gridColumns(
+      constraints.crossAxisExtent,
+      minTileWidth * scale,
+      spacing,
+    );
     return SliverGridDelegateWithFixedCrossAxisCount(
-      crossAxisCount: math.max(1, count),
+      crossAxisCount: count,
       mainAxisExtent: tileHeight * scale,
       crossAxisSpacing: spacing,
       mainAxisSpacing: spacing,

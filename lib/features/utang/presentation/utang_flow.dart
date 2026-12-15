@@ -1,3 +1,4 @@
+import 'package:tindahan_ni_embi/core/theme/tablet_theme.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -1523,7 +1524,7 @@ class UtangDetailsDialog extends StatelessWidget {
           final note = (d['notes'] as String?)?.trim() ?? '';
           final at = DateTime.parse(d['occurred_at']! as String).toLocal();
           return Padding(
-            padding: const EdgeInsets.all(24),
+            padding: TabletTheme.pagePadding(context, 24),
             child: SingleChildScrollView(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,

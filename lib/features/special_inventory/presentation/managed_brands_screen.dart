@@ -1,3 +1,4 @@
+import 'package:tindahan_ni_embi/core/theme/tablet_theme.dart';
 import 'package:flutter/material.dart';
 
 import '../../../repositories/category_repository.dart';
@@ -399,7 +400,7 @@ class _ManagedBrandsScreenState extends State<ManagedBrandsScreen> {
                   child: ListView.builder(
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
-                    padding: const EdgeInsets.all(24),
+                    padding: TabletTheme.pagePadding(context, 24),
                     itemCount: brands.length,
                     itemBuilder: (_, index) {
                       final summary = brands[index], group = summary.group;
