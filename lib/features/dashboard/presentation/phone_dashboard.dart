@@ -6,13 +6,21 @@ import 'package:sqflite/sqflite.dart';
 
 import '../../../core/formatters/number_format.dart';
 import '../../../core/theme/phone_theme.dart';
+import '../../../repositories/dashboard_repository.dart';
 import '../../../repositories/inventory_repository.dart';
 import '../../../repositories/operations_repository.dart';
+import '../../../repositories/product_sales_ranking.dart';
+import '../../../repositories/reports_repository.dart';
+import '../../../repositories/transaction_history_repository.dart';
 import '../../../services/app_refresh_controller.dart';
 import '../../../services/settings_service.dart';
 import '../../../widgets/brand_logo.dart';
+import '../../operations/presentation/daily_closing_screen.dart';
+import '../../reports/presentation/reports_screen.dart';
 import '../../shell/app_destination.dart';
 import 'sales_trend_chart.dart';
+
+part 'dashboard_sections.dart';
 
 bool _shortScreen(BuildContext context) =>
     MediaQuery.sizeOf(context).height < 720;
@@ -25,9 +33,11 @@ class PhoneDashboard extends StatefulWidget {
     required this.refreshRevision,
     this.initialRange = SalesRange.today,
     this.onRangeChanged,
+    this.tabletLayout = false,
   });
   final SalesRange initialRange;
   final ValueChanged<SalesRange>? onRangeChanged;
+  final bool tabletLayout;
   final Database database;
   final ValueChanged<AppDestination> navigate;
   final int refreshRevision;
@@ -36,11 +46,20 @@ class PhoneDashboard extends StatefulWidget {
   State<PhoneDashboard> createState() => _PhoneDashboardState();
 }
 
-typedef _Overview = (StoreProfile, OwnedInventoryHealth, PhoneSalesReport);
+typedef _Overview = ({
+  StoreProfile profile,
+  OwnedInventoryHealth stock,
+  PhoneSalesReport report,
+  DashboardBalances balances,
+  DailyClosingSnapshot? closing,
+  List<TransactionHistoryEntry> activity,
+  DateTimeRange? dates,
+});
 
 class _PhoneDashboardState extends State<PhoneDashboard>
     with WidgetsBindingObserver {
   late SalesRange range = widget.initialRange;
+  DateTimeRange? dates;
   _Overview? overview;
   bool hidden = true, failed = false, saving = false;
   Timer? boundary;
@@ -94,23 +113,82 @@ class _PhoneDashboardState extends State<PhoneDashboard>
     final cached = periodOnly ? overview : null;
     final settings = SettingsService(db);
     try {
-      final (profile, stock, report, preference) = await (
-        cached == null ? settings.storeProfile : Future.value(cached.$1),
+      final (
+        profile,
+        stock,
+        report,
+        preference,
+        balances,
+        closing,
+        activity,
+      ) = await (
+        cached == null ? settings.storeProfile : Future.value(cached.profile),
         cached == null
             ? InventoryRepository(db).ownedHealth()
-            : Future.value(cached.$2),
-        OperationsRepository(db).phoneSales(range, now: now),
+            : Future.value(cached.stock),
+        OperationsRepository(db).phoneSales(
+          range,
+          now: now,
+          customStart: dates?.start,
+          customEnd: dates?.end,
+        ),
         overview == null ? settings.dashboardAmountsHidden : Future.value(null),
+        cached == null
+            ? DashboardRepository(db).currentBalances()
+            : Future.value(cached.balances),
+        OperationsRepository(db).snapshotFor(now),
+        cached == null
+            ? TransactionHistoryRepository(db).recent(limit: 4)
+            : Future.value(cached.activity),
       ).wait;
       if (!mounted || revision != request) return;
       setState(() {
-        overview = (profile, stock, report);
+        overview = (
+          profile: profile,
+          stock: stock,
+          report: report,
+          balances: balances,
+          closing: closing,
+          activity: activity,
+          dates: dates,
+        );
         if (preference != null) hidden = preference;
         failed = false;
       });
     } catch (_) {
       if (mounted && revision == request) setState(() => failed = true);
     }
+  }
+
+  Future<void> _selectRange(SalesRange next) async {
+    DateTimeRange? picked;
+    if (next == SalesRange.custom) {
+      picked = await showDateRangePicker(
+        context: context,
+        firstDate: DateTime(2020),
+        lastDate: DateTime.now(),
+        initialDateRange: dates,
+      );
+      if (!mounted || picked == null) return;
+    }
+    if (range == next && picked == dates) return;
+    setState(() {
+      range = next;
+      dates = picked;
+    });
+    widget.onRangeChanged?.call(next);
+    await _load(periodOnly: true);
+  }
+
+  Future<void> _openClosing() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => DailyClosingScreen(
+          repository: OperationsRepository(widget.database),
+        ),
+      ),
+    );
+    if (mounted) _refresh();
   }
 
   Future<void> _toggle() async {
@@ -141,12 +219,9 @@ class _PhoneDashboardState extends State<PhoneDashboard>
     final background = theme.scaffoldBackgroundColor;
     final data = overview;
     final tight = _shortScreen(context);
-    final gap = SizedBox(height: tight ? 10 : 20);
-    final heading = theme.textTheme.titleLarge?.copyWith(
-      fontFamily: 'Inter',
-      fontSize: 19,
-      fontWeight: FontWeight.w700,
-    );
+    final tablet = widget.tabletLayout;
+    final size = MediaQuery.sizeOf(context);
+    final landscapeTablet = tablet && size.width > size.height;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: (dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
           .copyWith(
@@ -171,72 +246,29 @@ class _PhoneDashboardState extends State<PhoneDashboard>
                   onRefresh: _load,
                   child: SingleChildScrollView(
                     physics: const AlwaysScrollableScrollPhysics(),
-                    padding: EdgeInsets.fromLTRB(16, tight ? 8 : 16, 16, 16),
+                    padding: EdgeInsets.fromLTRB(
+                      tablet ? 24 : 16,
+                      tablet ? (landscapeTablet ? 14 : 20) : (tight ? 8 : 16),
+                      tablet ? 24 : 16,
+                      tablet ? 24 : 16,
+                    ),
                     child: Center(
                       child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 640),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            _header(context, data.$1),
-                            SizedBox(height: tight ? 8 : 14),
-                            _PeriodSelector(
-                              range: range,
-                              onChange: (next) {
-                                if (range == next) return;
-                                setState(() => range = next);
-                                widget.onRangeChanged?.call(next);
-                                _load(periodOnly: true);
-                              },
-                            ),
-                            SizedBox(height: tight ? 10 : 16),
-                            if (data.$3.range != range)
-                              const SizedBox(
-                                height: 196,
-                                child: Center(
-                                  child: CircularProgressIndicator(),
-                                ),
-                              )
-                            else
-                              _FinancialCard(
-                                report: data.$3,
-                                hidden: hidden,
-                                onToggle: _toggle,
-                              ),
-                            gap,
-                            Text('Quick Actions', style: heading),
-                            SizedBox(height: tight ? 8 : 12),
-                            _QuickActions(navigate: widget.navigate),
-                            SizedBox(height: tight ? 0 : 10),
-                            InkWell(
-                              borderRadius: BorderRadius.circular(10),
-                              onTap: () =>
-                                  widget.navigate(AppDestination.inventory),
-                              child: ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  minHeight: 48,
-                                ),
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        'Inventory Summary',
-                                        style: heading,
-                                      ),
-                                    ),
-                                    const Tooltip(
-                                      message: 'Open Inventory',
-                                      child: Icon(
-                                        Icons.chevron_right_rounded,
-                                        size: 26,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                            _StockSummary(stock: data.$2),
-                          ],
+                        constraints: BoxConstraints(
+                          maxWidth: tablet
+                              ? (landscapeTablet ? 1180 : 760)
+                              : 640,
+                        ),
+                        child: LayoutBuilder(
+                          builder: (context, box) => _sections(
+                            context,
+                            data,
+                            twoColumns:
+                                landscapeTablet &&
+                                box.maxWidth >=
+                                    MediaQuery.textScalerOf(context).scale(14) *
+                                        47,
+                          ),
                         ),
                       ),
                     ),
@@ -244,6 +276,113 @@ class _PhoneDashboardState extends State<PhoneDashboard>
                 ),
         ),
       ),
+    );
+  }
+
+  Widget _sections(
+    BuildContext context,
+    _Overview data, {
+    required bool twoColumns,
+  }) {
+    final tight = _shortScreen(context);
+    final gap = tight ? 12.0 : 18.0;
+    final ready = data.report.range == range && data.dates == dates;
+    final heading = Theme.of(context).textTheme.titleLarge?.copyWith(
+      fontSize: widget.tabletLayout ? 21 : 19,
+      fontWeight: FontWeight.w700,
+    );
+    void openDetail(_Detail detail) =>
+        _showReport(context, widget.database, data, detail);
+    final summary = ready
+        ? _FinancialCard(
+            report: data.report,
+            hidden: hidden,
+            onToggle: _toggle,
+            openDetail: openDetail,
+          )
+        : const SizedBox(
+            height: 196,
+            child: Center(child: CircularProgressIndicator()),
+          );
+    final actions = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('Quick Actions', style: heading),
+        SizedBox(height: tight ? 8 : 12),
+        _QuickActions(
+          navigate: (target) {
+            if (target == AppDestination.dailyClosing) {
+              _openClosing();
+            } else {
+              widget.navigate(target);
+            }
+          },
+        ),
+      ],
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _header(context, data.profile),
+        SizedBox(height: tight ? 8 : 14),
+        _PeriodSelector(range: range, onChange: _selectRange),
+        if (dates != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              _dateLabel(context, dates!),
+              textAlign: TextAlign.center,
+            ),
+          ),
+        SizedBox(height: gap),
+        if (twoColumns)
+          Row(
+            children: [
+              Expanded(flex: 6, child: summary),
+              const SizedBox(width: 20),
+              Expanded(flex: 5, child: actions),
+            ],
+          )
+        else ...[
+          summary,
+          SizedBox(height: gap),
+          actions,
+        ],
+        SizedBox(height: tight ? 4 : 10),
+        InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: () => widget.navigate(AppDestination.inventory),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
+                child: Row(
+                  children: [
+                    Expanded(child: Text('Inventory Summary', style: heading)),
+                    const Tooltip(
+                      message: 'Open Inventory',
+                      child: Icon(Icons.chevron_right_rounded, size: 26),
+                    ),
+                  ],
+                ),
+              ),
+              _StockSummary(stock: data.stock),
+            ],
+          ),
+        ),
+        if (ready)
+          _ReportSections(
+            data: data,
+            hidden: hidden,
+            twoColumns: twoColumns,
+            openDetail: openDetail,
+            openClosing: _openClosing,
+            openRanking: () =>
+                _showRanking(context, widget.database, data.report),
+            navigate: widget.navigate,
+          ),
+      ],
     );
   }
 
@@ -340,76 +479,75 @@ class _PeriodSelector extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final accent = PhoneTheme.accent(theme);
-    return DecoratedBox(
-      decoration: ShapeDecoration(
-        color: colors.surfaceContainer,
-        shape: const StadiumBorder(),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(2),
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: AnimatedAlign(
-                alignment: Alignment(range.index - 1.0, 0),
-                duration: _duration(context),
-                curve: Curves.easeOut,
-                child: FractionallySizedBox(
-                  widthFactor: 1 / 3,
-                  heightFactor: 1,
-                  child: DecoratedBox(
-                    decoration: ShapeDecoration(
-                      color: accent,
-                      shape: const StadiumBorder(),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            Row(
+    return LayoutBuilder(
+      builder: (context, box) {
+        final columns =
+            box.maxWidth >= MediaQuery.textScalerOf(context).scale(13) * 24
+            ? 4
+            : 2;
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            color: colors.surfaceContainer,
+            borderRadius: BorderRadius.circular(columns == 4 ? 30 : 18),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(2),
+            child: Column(
               children: [
-                for (final period in SalesRange.values)
-                  Expanded(
-                    child: Semantics(
-                      selected: period == range,
-                      button: true,
-                      child: InkWell(
-                        key: ValueKey('phone-period-${period.index}'),
-                        customBorder: const StadiumBorder(),
-                        onTap: () => onChange(period),
-                        child: Container(
-                          alignment: Alignment.center,
-                          constraints: const BoxConstraints(minHeight: 48),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 4,
-                            vertical: 4,
-                          ),
-                          child: Text(
-                            const [
-                              'Today',
-                              'This Week',
-                              'This Month',
-                            ][period.index],
-                            textAlign: TextAlign.center,
-                            style: theme.textTheme.labelLarge?.copyWith(
-                              fontFamily: 'Inter',
-                              fontWeight: FontWeight.w700,
-                              color: range != period
-                                  ? colors.onSurface
-                                  : theme.brightness == Brightness.dark
-                                  ? const Color(0xFF08251A)
-                                  : Colors.white,
+                for (var i = 0; i < SalesRange.values.length; i += columns)
+                  Row(
+                    children: [
+                      for (final period
+                          in SalesRange.values.skip(i).take(columns))
+                        Expanded(
+                          child: Semantics(
+                            selected: period == range,
+                            button: true,
+                            child: InkWell(
+                              key: ValueKey('phone-period-${period.index}'),
+                              customBorder: const StadiumBorder(),
+                              onTap: () => onChange(period),
+                              child: AnimatedContainer(
+                                duration: _duration(context),
+                                alignment: Alignment.center,
+                                constraints: const BoxConstraints(
+                                  minHeight: 48,
+                                ),
+                                padding: const EdgeInsets.all(4),
+                                decoration: ShapeDecoration(
+                                  color: period == range
+                                      ? accent
+                                      : Colors.transparent,
+                                  shape: const StadiumBorder(),
+                                ),
+                                child: Text(
+                                  const [
+                                    'Today',
+                                    'This Week',
+                                    'This Month',
+                                    'Custom Date',
+                                  ][period.index],
+                                  textAlign: TextAlign.center,
+                                  style: theme.textTheme.labelLarge?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                    color: range != period
+                                        ? colors.onSurface
+                                        : theme.brightness == Brightness.dark
+                                        ? const Color(0xFF08251A)
+                                        : Colors.white,
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    ),
+                    ],
                   ),
               ],
             ),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 }
@@ -442,10 +580,10 @@ class _QuickActions extends StatelessWidget {
         AppDestination.consignment,
       ),
       (
-        'reports',
-        'View Reports',
-        Icons.bar_chart_rounded,
-        AppDestination.reports,
+        'closing',
+        'Daily Closing',
+        Icons.lock_clock_outlined,
+        AppDestination.dailyClosing,
       ),
     ];
     return LayoutBuilder(
@@ -623,7 +761,9 @@ class _FinancialCard extends StatelessWidget {
     required this.report,
     required this.hidden,
     required this.onToggle,
+    required this.openDetail,
   });
+  final ValueChanged<_Detail> openDetail;
   final PhoneSalesReport report;
   final bool hidden;
   final VoidCallback onToggle;
@@ -688,55 +828,59 @@ class _FinancialCard extends StatelessWidget {
             final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
             final stacked =
                 box.maxWidth < 142 * scale + 118 || width + 120 > box.maxWidth;
-            final totals = Column(
-              key: const ValueKey('phone-metric-sales'),
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    const Flexible(
-                      child: Text(
-                        'Total Sales',
-                        style: TextStyle(
-                          fontFamily: 'Inter',
-                          color: Colors.white,
-                          fontWeight: FontWeight.w600,
-                          fontSize: 16,
+            final totals = GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => openDetail(_Detail.sales),
+              child: Column(
+                key: const ValueKey('phone-metric-sales'),
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Flexible(
+                        child: Text(
+                          'Total Sales',
+                          style: TextStyle(
+                            fontFamily: 'Inter',
+                            color: Colors.white,
+                            fontWeight: FontWeight.w600,
+                            fontSize: 16,
+                          ),
                         ),
                       ),
-                    ),
-                    IconButton(
-                      onPressed: onToggle,
-                      tooltip: hidden ? 'Show amounts' : 'Hide amounts',
-                      icon: AnimatedSwitcher(
-                        duration: _duration(context),
-                        child: Icon(
-                          hidden
-                              ? Icons.visibility_off_outlined
-                              : Icons.visibility_outlined,
-                          key: ValueKey(hidden),
-                          size: 21,
-                          color: Colors.white,
+                      IconButton(
+                        onPressed: onToggle,
+                        tooltip: hidden ? 'Show amounts' : 'Hide amounts',
+                        icon: AnimatedSwitcher(
+                          duration: _duration(context),
+                          child: Icon(
+                            hidden
+                                ? Icons.visibility_off_outlined
+                                : Icons.visibility_outlined,
+                            key: ValueKey(hidden),
+                            size: 21,
+                            color: Colors.white,
+                          ),
                         ),
                       ),
-                    ),
-                  ],
-                ),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(value, style: style),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  count(report.salesCount, 'transaction'),
-                  style: const TextStyle(
-                    fontFamily: 'Inter',
-                    color: _mint,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
+                    ],
                   ),
-                ),
-              ],
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(value, style: style),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    count(report.salesCount, 'transaction'),
+                    style: const TextStyle(
+                      fontFamily: 'Inter',
+                      color: _mint,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
             );
             final chart = SizedBox(
               height: stacked ? 76 : 88,
@@ -786,7 +930,7 @@ class _FinancialCard extends StatelessWidget {
     final summary = report.summary;
     final metrics = [
       (
-        'gcash',
+        _Detail.gcash,
         'GCash Fees',
         amount(summary.serviceFeeIncome),
         count(
@@ -795,13 +939,13 @@ class _FinancialCard extends StatelessWidget {
         ),
       ),
       (
-        'utang',
+        _Detail.utang,
         'New UTANG',
         amount(report.utangAdded),
         count(report.utangCount, 'transaction'),
       ),
       (
-        'expenses',
+        _Detail.expenses,
         'Expenses',
         amount(summary.operatingExpenses),
         count(summary.expenseCount ?? 0, 'expense'),
@@ -835,8 +979,10 @@ class _FinancialCard extends StatelessWidget {
           color: _muted,
         ),
       );
-      return KeyedSubtree(
-        key: ValueKey('phone-metric-$id'),
+      return GestureDetector(
+        key: ValueKey('phone-metric-${id.name}'),
+        behavior: HitTestBehavior.opaque,
+        onTap: () => openDetail(id),
         child: stacked
             ? Row(
                 children: [

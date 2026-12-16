@@ -27,6 +27,14 @@ class RestockScreen extends StatefulWidget {
 class _State extends State<RestockScreen> {
   String filter = 'ALL';
   String search = '';
+  final _tabletSearch = TextEditingController();
+
+  @override
+  void dispose() {
+    _tabletSearch.dispose();
+    super.dispose();
+  }
+
   late Future<List<RestockItem>> data;
   late Future<List<RestockItem>> allData;
   @override
@@ -50,6 +58,7 @@ class _State extends State<RestockScreen> {
       product: item.product,
       repository: ProductUnitRepository(widget.inventory.db),
       suggestedBaseQuantity: item.suggested,
+      tabletRestock: !PhoneTheme.isPhone(context),
     );
     if (saved && mounted) setState(reload);
   }
@@ -57,232 +66,259 @@ class _State extends State<RestockScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Restock')),
-    body: LayoutBuilder(
-      builder: (_, viewport) =>
-          viewport.maxWidth < 600 || PhoneTheme.isPhone(context)
-          ? _compactBody()
-          : Column(
-              children: [
-                FutureBuilder<List<RestockItem>>(
-                  future: allData,
-                  builder: (_, s) {
-                    final items = s.data ?? const <RestockItem>[];
-                    final low = items
-                        .where(
-                          (x) =>
-                              x.product.currentQuantity > 0 &&
-                              x.product.currentQuantity <=
-                                  x.product.minimumStockLevel,
-                        )
-                        .length;
-                    final out = items
-                        .where((x) => x.product.currentQuantity == 0)
-                        .length;
-                    return Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 20, 20, 4),
-                      child: LayoutBuilder(
-                        builder: (_, box) {
-                          final cards = [
-                            _metric(
-                              'Needs Restock',
-                              low + out,
-                              Icons.add_shopping_cart,
-                            ),
-                            _metric(
-                              'Low Stock ($low)',
-                              low,
-                              Icons.warning_amber,
-                              Colors.orange.shade800,
-                            ),
-                            _metric(
-                              'Out of Stock ($out)',
-                              out,
-                              Icons.error_outline,
-                              Colors.red.shade700,
-                            ),
-                          ];
-                          return box.maxWidth < 650
-                              ? Wrap(
-                                  spacing: 10,
-                                  runSpacing: 10,
-                                  children: cards,
-                                )
-                              : Row(
-                                  children: [
-                                    for (var i = 0; i < cards.length; i++) ...[
-                                      Expanded(child: cards[i]),
-                                      if (i < cards.length - 1)
-                                        const SizedBox(width: 12),
-                                    ],
-                                  ],
-                                );
-                        },
-                      ),
-                    );
-                  },
-                ),
-                Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: LayoutBuilder(
-                    builder: (_, box) {
-                      final chips = <Widget>[
-                        for (final x in [
-                          ('ALL', 'All'),
-                          ('LOW', 'Low Stock'),
-                          ('OUT', 'Out of Stock'),
-                          ('SELECTA', 'Selecta'),
-                        ])
-                          ChoiceChip(
-                            label: Text(x.$2),
-                            selected: filter == x.$1,
-                            onSelected: (_) {
-                              setState(() {
-                                filter = x.$1;
-                                reload();
-                              });
-                            },
+    body: PhoneTheme.isPhone(context) ? _compactBody() : _tabletBody(),
+  );
+
+  Widget _tabletBody() => SafeArea(
+    child: Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1200),
+        child: FutureBuilder<List<RestockItem>>(
+          future: data,
+          builder: (context, snapshot) {
+            final ready = snapshot.connectionState == ConnectionState.done;
+            final visible = (snapshot.data ?? const <RestockItem>[])
+                .where(
+                  (item) => item.product.name.toLowerCase().contains(search),
+                )
+                .toList();
+            return CustomScrollView(
+              slivers: [
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                  sliver: SliverToBoxAdapter(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _tabletSummary(),
+                        const SizedBox(height: 12),
+                        AppSearchField(
+                          controller: _tabletSearch,
+                          hintText: 'Search products',
+                          onChanged: (value) => setState(
+                            () => search = value.trim().toLowerCase(),
                           ),
-                      ];
-                      final searchField = AppSearchField(
-                        hintText: 'Search products',
-                        onChanged: (v) =>
-                            setState(() => search = v.trim().toLowerCase()),
-                      );
-                      if (box.maxWidth < 760) {
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
                           children: [
-                            searchField,
-                            const SizedBox(height: 10),
-                            SingleChildScrollView(
-                              scrollDirection: Axis.horizontal,
-                              child: Row(spacing: 8, children: chips),
-                            ),
+                            for (final (key, label) in const [
+                              ('ALL', 'All'),
+                              ('LOW', 'Low Stock'),
+                              ('OUT', 'Out of Stock'),
+                              ('SELECTA', 'Selecta'),
+                            ])
+                              ChoiceChip(
+                                label: Text(label),
+                                selected: filter == key,
+                                onSelected: (_) => setState(() {
+                                  filter = key;
+                                  reload();
+                                }),
+                              ),
                           ],
-                        );
-                      }
-                      return Row(
-                        children: [
-                          Expanded(flex: 3, child: searchField),
-                          const SizedBox(width: 16),
-                          Expanded(
-                            flex: 2,
-                            child: SingleChildScrollView(
-                              scrollDirection: Axis.horizontal,
-                              child: Row(spacing: 8, children: chips),
+                        ),
+                        if (ready && snapshot.hasData)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 12),
+                            child: Text(
+                              '${visible.length} ${visible.length == 1 ? 'product' : 'products'}',
+                              style: Theme.of(context).textTheme.titleSmall,
                             ),
                           ),
-                        ],
-                      );
-                    },
+                      ],
+                    ),
                   ),
                 ),
-                Expanded(
-                  child: FutureBuilder<List<RestockItem>>(
-                    future: data,
-                    builder: (_, s) {
-                      if (s.hasError) {
-                        return AppStateView.error(
-                          title: 'Could not load restock list',
-                          actionLabel: 'Try Again',
-                          onAction: () => setState(reload),
-                        );
-                      }
-                      if (!s.hasData) {
-                        return const AppLoadingView(
-                          label: 'Loading restock list…',
-                        );
-                      }
-                      final visible = s.data!
-                          .where(
-                            (x) =>
-                                x.product.name.toLowerCase().contains(search),
+                if (!ready || snapshot.hasError || visible.isEmpty)
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: !ready
+                        ? const AppLoadingView(label: 'Loading restock list…')
+                        : snapshot.hasError
+                        ? AppStateView.error(
+                            title: 'Could not load restock list',
+                            actionLabel: 'Try Again',
+                            onAction: () => setState(reload),
                           )
-                          .toList();
-                      if (visible.isEmpty) {
-                        return _emptyList();
-                      }
-                      return ListView.builder(
-                        padding: const EdgeInsets.all(16),
-                        itemCount: visible.length,
-                        itemBuilder: (_, i) {
-                          final x = visible[i];
-                          final out = x.product.currentQuantity <= 0;
-                          final low =
-                              !out &&
-                              x.product.currentQuantity > 0 &&
-                              x.product.currentQuantity <=
-                                  x.product.minimumStockLevel;
-                          return Padding(
-                            padding: const EdgeInsets.only(bottom: 10),
-                            child: Card(
-                              child: ListTile(
-                                contentPadding: const EdgeInsets.all(18),
-                                leading: SizedBox(
-                                  width: 64,
-                                  height: 64,
-                                  child: ClipRRect(
-                                    borderRadius: BorderRadius.circular(8),
-                                    child: ProductImage(
-                                      path: x.product.photoPath,
-                                    ),
-                                  ),
-                                ),
-                                title: Text(
-                                  x.product.name,
-                                  style: Theme.of(context).textTheme.titleLarge,
-                                ),
-                                subtitle: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      'Current: ${productQuantityText(x.product, x.product.currentQuantity)}${x.isConsignment ? ' • ${x.consignorName ?? 'Supplier stock'}' : ''}',
-                                    ),
-                                    if (out || low)
-                                      Text(
-                                        out ? 'OUT OF STOCK' : 'LOW STOCK',
-                                        style: TextStyle(
-                                          color: Theme.of(context)
-                                              .colorScheme
-                                              .error,
-                                          fontWeight: FontWeight.w700,
-                                          shadows: low
-                                              ? [
-                                                  Shadow(
-                                                    color: Theme.of(context)
-                                                        .colorScheme
-                                                        .error
-                                                        .withValues(alpha: .7),
-                                                    blurRadius: 8,
-                                                  ),
-                                                ]
-                                              : null,
-                                        ),
-                                      )
-                                    else
-                                      const Text('IN STOCK'),
-                                  ],
-                                ),
-                                trailing: FilledButton(
-                                  onPressed: () => stock(x),
-                                  child: Text(
-                                    x.isConsignment
-                                        ? 'Receive Consignment'
-                                        : 'Stock In',
-                                  ),
-                                ),
-                              ),
-                            ),
-                          );
-                        },
-                      );
-                    },
+                        : _emptyList(),
+                  )
+                else
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                    sliver: SliverList.builder(
+                      itemCount: visible.length,
+                      itemBuilder: (_, index) => _tabletRow(visible[index]),
+                    ),
                   ),
-                ),
               ],
-            ),
+            );
+          },
+        ),
+      ),
     ),
   );
+
+  Widget _tabletSummary() => FutureBuilder<List<RestockItem>>(
+    future: allData,
+    builder: (context, snapshot) {
+      if (snapshot.hasError) {
+        return TextButton(
+          onPressed: () => setState(reload),
+          child: const Text('Retry stock overview'),
+        );
+      }
+      if (!snapshot.hasData) return const LinearProgressIndicator();
+      final items = snapshot.data!;
+      final low = items
+          .where(
+            (i) =>
+                i.product.currentQuantity > 0 &&
+                i.product.currentQuantity <= i.product.minimumStockLevel,
+          )
+          .length;
+      final out = items.where((i) => i.product.currentQuantity <= 0).length;
+      final colors = Theme.of(context).colorScheme;
+      final metrics = [
+        ('Needs Restock', low + out, colors.primary),
+        ('Low Stock', low, _lowColor),
+        ('Out of Stock', out, colors.error),
+      ];
+      return Card(
+        margin: EdgeInsets.zero,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: LayoutBuilder(
+            builder: (_, box) {
+              final stacked =
+                  box.maxWidth <
+                  MediaQuery.textScalerOf(context).scale(14) * 18;
+              return Wrap(
+                runSpacing: 6,
+                children: [
+                  for (final (label, value, color) in metrics)
+                    SizedBox(
+                      width: stacked ? box.maxWidth : box.maxWidth / 3,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        child: stacked
+                            ? Row(
+                                children: [
+                                  Expanded(child: Text(label)),
+                                  Text('$value'),
+                                ],
+                              )
+                            : Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '$value',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .headlineSmall
+                                        ?.copyWith(
+                                          color: color,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                  ),
+                                  Text(
+                                    label,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .labelLarge,
+                                  ),
+                                ],
+                              ),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+        ),
+      );
+    },
+  );
+
+  Color get _lowColor => Theme.of(context).brightness == Brightness.dark
+      ? Colors.amber.shade200
+      : Colors.brown.shade700;
+
+  Widget _tabletRow(RestockItem item) {
+    final theme = Theme.of(context);
+    final product = item.product;
+    final quantity = product.currentQuantity;
+    final (status, color) = quantity <= 0
+        ? ('Out of stock', theme.colorScheme.error)
+        : quantity <= product.minimumStockLevel
+        ? ('Low stock', _lowColor)
+        : ('In stock', theme.colorScheme.primary);
+    final details = Row(
+      children: [
+        SizedBox.square(
+          dimension: 44,
+          child: ProductImage(path: product.photoPath, borderRadius: 8),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                product.name,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              Wrap(
+                spacing: 10,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(productQuantityText(product, quantity)),
+                  Text(
+                    status,
+                    style: theme.textTheme.labelMedium?.copyWith(color: color),
+                  ),
+                ],
+              ),
+              if (item.isConsignment)
+                Text(
+                  item.consignorName ?? 'Supplier stock',
+                  style: theme.textTheme.bodySmall,
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+    final action = FilledButton.tonal(
+      onPressed: () => stock(item),
+      child: Text(item.isConsignment ? 'Receive Consignment' : 'Stock In'),
+    );
+    return Card(
+      margin: const EdgeInsets.only(bottom: 6),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        child: LayoutBuilder(
+          builder: (_, box) =>
+              box.maxWidth >= MediaQuery.textScalerOf(context).scale(14) * 28
+              ? Row(
+                  children: [
+                    Expanded(child: details),
+                    const SizedBox(width: 12),
+                    action,
+                  ],
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [details, const SizedBox(height: 8), action],
+                ),
+        ),
+      ),
+    );
+  }
 
   Widget _compactBody() => FutureBuilder<List<RestockItem>>(
     future: data,
@@ -460,48 +496,4 @@ class _State extends State<RestockScreen> {
       ),
     );
   }
-
-  Widget _metric(String label, int value, IconData icon, [Color? accent]) =>
-      SizedBox(
-        width: 210,
-        child: Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              children: [
-                Container(
-                  width: 46,
-                  height: 46,
-                  decoration: BoxDecoration(
-                    color: (accent ?? Theme.of(context).colorScheme.primary)
-                        .withValues(alpha: .1),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(
-                    icon,
-                    size: 26,
-                    color: accent ?? Theme.of(context).colorScheme.primary,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(label),
-                      Text(
-                        '$value',
-                        style: TextStyle(
-                          fontSize: PhoneTheme.isPhone(context) ? 20 : 28,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
 }

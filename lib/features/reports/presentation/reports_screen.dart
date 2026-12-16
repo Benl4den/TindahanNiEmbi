@@ -7,27 +7,45 @@ import '../../../core/formatters/number_format.dart';
 import '../../../repositories/reports_repository.dart';
 import '../../../widgets/app_state_view.dart';
 
+enum ReportTab { inventory, utang, sales, expenses }
+
 class ReportsScreen extends StatelessWidget {
-  const ReportsScreen({super.key, required this.repository});
+  const ReportsScreen({
+    super.key,
+    required this.repository,
+    this.initialTab = ReportTab.inventory,
+    this.periodSummaries = const {},
+    this.dates,
+  });
   final ReportsRepository repository;
+  final ReportTab initialTab;
+  final Map<ReportTab, Widget> periodSummaries;
+  final DateTimeRange? dates;
   @override
   Widget build(BuildContext context) => DefaultTabController(
-    length: 4,
+    length: ReportTab.values.length,
+    initialIndex: initialTab.index,
     child: Scaffold(
       appBar: AppBar(
         title: const Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Store Reports'),
+            Text('Store Reports', maxLines: 1, overflow: TextOverflow.ellipsis),
             Text(
               'Clear totals for everyday decisions',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(fontSize: 12, fontWeight: FontWeight.normal),
             ),
           ],
         ),
         bottom: TabBar(
-          isScrollable: MediaQuery.sizeOf(context).width < 600,
-          tabAlignment: MediaQuery.sizeOf(context).width < 600
+          isScrollable:
+              MediaQuery.sizeOf(context).width <
+              MediaQuery.textScalerOf(context).scale(14) * 43,
+          tabAlignment:
+              MediaQuery.sizeOf(context).width <
+                  MediaQuery.textScalerOf(context).scale(14) * 43
               ? TabAlignment.start
               : TabAlignment.fill,
           tabs: const [
@@ -180,6 +198,7 @@ class ReportsScreen extends StatelessWidget {
       return ListView(
         padding: const EdgeInsets.all(20),
         children: [
+          if (periodSummaries[ReportTab.utang] case final summary?) summary,
           _reportIntro(
             c,
             'Outstanding UTANG',
@@ -254,9 +273,10 @@ class ReportsScreen extends StatelessWidget {
         builder: (_, f) => ListView(
           padding: const EdgeInsets.all(20),
           children: [
+            if (periodSummaries[ReportTab.sales] case final summary?) summary,
             _reportIntro(
               c,
-              "Today's Sales",
+              "Today's Paid Sales",
               standardMoney(x.daily),
               'Cash ${standardMoney(x.dailyCash)}  •  GCash ${standardMoney(x.dailyGCash)}  •  Maya ${standardMoney(x.dailyMaya)}',
               Icons.point_of_sale_outlined,
@@ -357,7 +377,7 @@ class ReportsScreen extends StatelessWidget {
             ),
             const SizedBox(height: 20),
             Text(
-              'Frequently Sold Products',
+              'Frequently Sold Products • All Time',
               style: Theme.of(c).textTheme.titleLarge,
             ),
             const Text(
@@ -433,7 +453,11 @@ class ReportsScreen extends StatelessWidget {
     baseUnitCode: row['base_unit_code'] as String? ?? 'PIECE',
     baseUnitLabel: row['base_unit_label'] as String? ?? 'piece',
   );
-  Widget _expenses(BuildContext c) => _ExpenseReports(repository: repository);
+  Widget _expenses(BuildContext c) => _ExpenseReports(
+    repository: repository,
+    initialDates: dates,
+    periodSummary: periodSummaries[ReportTab.expenses],
+  );
   Widget _open(
     BuildContext context,
     String title,
@@ -457,14 +481,20 @@ class ReportsScreen extends StatelessWidget {
 }
 
 class _ExpenseReports extends StatefulWidget {
-  const _ExpenseReports({required this.repository});
+  const _ExpenseReports({
+    required this.repository,
+    this.initialDates,
+    this.periodSummary,
+  });
   final ReportsRepository repository;
+  final DateTimeRange? initialDates;
+  final Widget? periodSummary;
   @override
   State<_ExpenseReports> createState() => _ExpenseReportsState();
 }
 
 class _ExpenseReportsState extends State<_ExpenseReports> {
-  DateTimeRange? range;
+  late DateTimeRange? range = widget.initialDates;
   int? categoryId;
   late final Future<List<Map<String, Object?>>> categories = widget.repository
       .expenseCategories();
@@ -473,11 +503,7 @@ class _ExpenseReportsState extends State<_ExpenseReports> {
       : DateTime(range!.start.year, range!.start.month, range!.start.day);
   DateTime? get to => range == null
       ? null
-      : DateTime(
-          range!.end.year,
-          range!.end.month,
-          range!.end.day,
-        ).add(const Duration(days: 1));
+      : DateTime(range!.end.year, range!.end.month, range!.end.day + 1);
 
   @override
   Widget build(BuildContext context) => FutureBuilder<List<Object>>(
@@ -508,6 +534,10 @@ class _ExpenseReportsState extends State<_ExpenseReports> {
       return ListView(
         padding: const EdgeInsets.all(20),
         children: [
+          if (widget.periodSummary != null &&
+              range == widget.initialDates &&
+              categoryId == null)
+            widget.periodSummary!,
           _expenseIntro(
             context,
             'Expenses',

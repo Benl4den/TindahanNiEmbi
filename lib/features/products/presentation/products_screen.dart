@@ -608,9 +608,9 @@ class _ProductsScreenState extends State<ProductsScreen> {
                 sliver: SliverGrid.builder(
                   gridDelegate: ProductGridDelegate(
                     context: context,
-                    minTileWidth: 230,
-                    tileHeight: 430,
-                    spacing: 16,
+                    minTileWidth: 170,
+                    tileHeight: 236,
+                    spacing: 10,
                   ),
                   itemCount: products.length,
                   itemBuilder: card,

@@ -45,6 +45,9 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
   bool nameSubmitted = false;
   String? error;
 
+  bool _isTablet(BuildContext context) =>
+      MediaQuery.sizeOf(context).shortestSide >= 600;
+
   @override
   void initState() {
     super.initState();
@@ -147,17 +150,21 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
       backgroundColor: colors.surface,
       body: SafeArea(
         child: LayoutBuilder(
-          builder: (context, box) => SingleChildScrollView(
+          builder: (context, box) {
+            final tablet = _isTablet(context);
+            return SingleChildScrollView(
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             child: Center(
-              child: SizedBox(
-                width: math.min(box.maxWidth, 480),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: math.min(box.maxWidth, tablet ? 640 : 480),
+                ),
                 child: ConstrainedBox(
                   constraints: BoxConstraints(minHeight: box.maxHeight),
                   child: Padding(
                     padding: EdgeInsets.symmetric(
-                      horizontal: box.maxWidth < 340 ? 20 : 28,
-                      vertical: 20,
+                      horizontal: tablet ? 40 : box.maxWidth < 340 ? 20 : 28,
+                      vertical: tablet ? 28 : 20,
                     ),
                     child: IntrinsicHeight(
                       child: Column(
@@ -247,7 +254,8 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
                 ),
               ),
             ),
-          ),
+            );
+          },
         ),
       ),
     );
@@ -325,6 +333,7 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
   }
 
   Widget _icon(BuildContext context, IconData icon, {double size = 80}) {
+    if (_isTablet(context)) size = 96;
     final colors = Theme.of(context).colorScheme;
     return Center(
       child: Container(
@@ -340,6 +349,7 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
   }
 
   Widget _storefrontBadge(BuildContext context, {double size = 80}) {
+    if (_isTablet(context)) size = 112;
     final colors = Theme.of(context).colorScheme;
     return Center(
       child: Container(
@@ -362,10 +372,11 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
 
   Widget _welcome(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final tablet = _isTablet(context);
     return Column(
       children: [
-        const BrandLogo(size: 76),
-        const SizedBox(height: 18),
+        BrandLogo(size: tablet ? 96 : 76),
+        SizedBox(height: tablet ? 24 : 18),
         Text(
           'TindaSari PH',
           style: Theme.of(context).textTheme.headlineMedium
@@ -384,10 +395,10 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
           textAlign: TextAlign.center,
           style: Theme.of(context).textTheme.titleMedium,
         ),
-        const SizedBox(height: 30),
+        SizedBox(height: tablet ? 40 : 30),
         Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 340),
+            constraints: BoxConstraints(maxWidth: tablet ? 480 : 340),
             child: AspectRatio(
               aspectRatio: 1.8,
               child: Image.asset(
@@ -398,7 +409,7 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
             ),
           ),
         ),
-        const SizedBox(height: 32),
+        SizedBox(height: tablet ? 44 : 32),
         for (final benefit in const [
           'Track your sales',
           'Manage inventory',

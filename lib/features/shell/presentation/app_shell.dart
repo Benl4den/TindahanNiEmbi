@@ -116,7 +116,7 @@ class _State extends State<AppShell> {
   int _storeIdentityRequest = 0;
   int? pendingConsignorId;
   int? pendingConsignmentProductId;
-  bool railExpanded = true;
+  final _railExpanded = ValueNotifier(true);
   String get role => widget.role == UserRole.owner ? 'OWNER' : 'STAFF';
 
   Future<void> _showAppearanceDialog() async {
@@ -287,6 +287,7 @@ class _State extends State<AppShell> {
   void dispose() {
     AppRefreshController.instance.removeListener(_dataChanged);
     _phoneSaleDetailVisible.dispose();
+    _railExpanded.dispose();
     super.dispose();
   }
 
@@ -459,14 +460,6 @@ class _State extends State<AppShell> {
         icon: Icon(Icons.receipt_long),
         label: 'Expenses',
       ),
-      AppDestination.dailyClosing: const NavigationDestination(
-        icon: Icon(Icons.today),
-        label: 'Daily Closing',
-      ),
-      AppDestination.reports: const NavigationDestination(
-        icon: Icon(Icons.assessment_outlined),
-        label: 'Reports',
-      ),
       AppDestination.activityLogs: const NavigationDestination(
         icon: Icon(Icons.history_toggle_off_outlined),
         label: 'Activity Logs',
@@ -495,7 +488,15 @@ class _State extends State<AppShell> {
     if (widget.role != UserRole.owner) {
       navigation.removeWhere((target, _) => !target.staffAllowed);
     }
-    final body = _body(wide);
+    final body = selected == AppDestination.sales
+        ? ValueListenableBuilder<bool>(
+            valueListenable: _railExpanded,
+            builder: (_, expanded, _) => _body(
+              wide,
+              salesColumns: wide ? (!layout.compact && expanded ? 3 : 4) : null,
+            ),
+          )
+        : _body(wide);
     final scaffold = Scaffold(
       drawerEnableOpenDragGesture: false,
       drawer: wide && layout.compact
@@ -518,14 +519,15 @@ class _State extends State<AppShell> {
       body: Row(
         children: [
           if (wide)
-            StatefulBuilder(
-              builder: (context, updateSidebar) => _sidebar(
+            ValueListenableBuilder<bool>(
+              valueListenable: _railExpanded,
+              builder: (context, expanded, _) => _sidebar(
                 navigation,
                 layout,
-                expanded: !layout.compact && railExpanded,
+                expanded: !layout.compact && expanded,
                 togglePanel: layout.compact
                     ? Scaffold.of(context).openDrawer
-                    : () => updateSidebar(() => railExpanded = !railExpanded),
+                    : () => _railExpanded.value = !expanded,
                 select: _select,
               ),
             ),
@@ -655,7 +657,7 @@ class _State extends State<AppShell> {
         initialServiceType: initialServiceType,
       );
 
-  Widget _body(bool wide) => switch (selected) {
+  Widget _body(bool wide, {int? salesColumns}) => switch (selected) {
     AppDestination.more => _phoneMoreHub(),
     AppDestination.dashboard =>
       widget.role == UserRole.owner
@@ -685,6 +687,7 @@ class _State extends State<AppShell> {
           key: ValueKey('sales-$salesRevision'),
           embedded: true,
           phoneShell: !wide,
+          tabletCatalogColumns: salesColumns,
           onPhoneDetailVisibilityChanged: (visible) =>
               _phoneSaleDetailVisible.value = visible,
           products: s.data![0] as List<Product>,
@@ -1474,20 +1477,6 @@ class _State extends State<AppShell> {
                     () => _select(AppDestination.transactionHistory),
                     AppDestination.transactionHistory,
                   ),
-                  if (owner)
-                    (
-                      'Daily Closing',
-                      Icons.today_outlined,
-                      () => _select(AppDestination.dailyClosing),
-                      AppDestination.dailyClosing,
-                    ),
-                  if (owner)
-                    (
-                      'Reports',
-                      Icons.assessment_outlined,
-                      () => _select(AppDestination.reports),
-                      AppDestination.reports,
-                    ),
                   if (owner)
                     (
                       'Activity Logs',

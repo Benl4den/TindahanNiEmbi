@@ -96,10 +96,10 @@ const helpArticles = <HelpArticle>[
     description:
         'Use the dashboard to see important store information at a glance.',
     steps: [
-      'Choose Today, This Week, or This Month. Weeks begin on Monday and the overview includes activity through today.',
-      'Total Sales includes Cash, GCash and new UTANG sales. UTANG payments are collections and are shown separately.',
-      'Current GCash balance, supplier amounts owed, and stock alerts show the store position now, regardless of the selected period.',
-      'Use View All for detailed records, or a Quick Action to start a sale, add an expense, receive consignment or open Reports.',
+      'Choose Today, This Week, This Month or Custom Date. Weeks begin on Monday.',
+      'Total Sales includes Cash, GCash, Maya and new UTANG sales. Existing balances and UTANG payments are separate.',
+      'Wallet balances, supplier amounts owed and stock show the current store position. Daily Closing always starts on today.',
+      'Tap a summary for details. Use the eye to hide amounts and the chart on the Dashboard. Open Daily Closing from Quick Actions to review or save a day.',
       'Sales remains the first screen after login. The owner can open Dashboard from navigation.',
     ],
     keywords: ['overview home summary'],
@@ -363,8 +363,8 @@ const helpArticles = <HelpArticle>[
     description:
         'Review sales and inventory information over a selected period.',
     steps: [
-      'Open Reports in Settings.',
-      'Choose the report and date range.',
+      'On the owner Dashboard, tap View Reports.',
+      'Choose Inventory, UTANG, Sales or Expenses. The Expenses tab also has a date filter.',
       'Use the results to review store activity.',
     ],
     keywords: ['report sales inventory analytics'],
@@ -389,7 +389,7 @@ const helpArticles = <HelpArticle>[
     icon: Icons.today_outlined,
     description: 'Review the day’s store activity using clear money and stock summaries.',
     steps: [
-      'Choose the date.',
+      'Open Daily Closing on the owner Dashboard and choose the date.',
       'Review Today’s Earnings, physical cash, GCash, UTANG, expenses, and consignment.',
       'Use Close Day only when you want to save a frozen record.',
     ],

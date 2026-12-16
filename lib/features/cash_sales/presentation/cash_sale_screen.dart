@@ -36,6 +36,7 @@ class CashSaleScreen extends StatefulWidget {
     this.loadProducts,
     this.embedded = false,
     this.phoneShell = false,
+    this.tabletCatalogColumns,
     this.onUtang,
     this.categoryNames = const {},
     this.frequentProductNames = const {},
@@ -53,6 +54,7 @@ class CashSaleScreen extends StatefulWidget {
   final bool embedded;
   // The tablet sidebar can leave a phone-sized workspace.
   final bool phoneShell;
+  final int? tabletCatalogColumns;
   final Future<bool> Function(List<UtangItemDraft>)? onUtang;
   final Map<int, String> categoryNames;
   final Set<String> frequentProductNames;
@@ -94,7 +96,11 @@ class _State extends State<CashSaleScreen> {
   double get _textScale =>
       math.max(1, MediaQuery.textScalerOf(context).scale(14) / 14);
 
-  bool get _phoneLayout {
+  // Embedded Sales gets its device layout from the shell before navigation
+  // takes space. Only catalog density depends on the remaining workspace.
+  bool get _phoneLayout => widget.embedded ? widget.phoneShell : _compactCatalog;
+
+  bool get _compactCatalog {
     final size = MediaQuery.sizeOf(context);
     return widget.phoneShell ||
         size.width < 840 * _textScale ||
@@ -363,7 +369,7 @@ class _State extends State<CashSaleScreen> {
       _changeCart(() => c.add(product, usable.single));
       return;
     }
-    if (_phoneLayout) {
+    if (_compactCatalog) {
       final result = await _phoneOptionSheet(product, usable);
       if (result != null && mounted) {
         _changeCart(
@@ -971,7 +977,7 @@ class _State extends State<CashSaleScreen> {
                     const Text(
                       'TOTAL',
                       style: TextStyle(
-                        fontSize: 18,
+                        fontSize: 16,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -1217,12 +1223,7 @@ class _State extends State<CashSaleScreen> {
     final content = _phoneCompletedSale != null
         ? _phoneSuccess(_phoneCompletedSale!)
         : !_phoneLayout
-        ? Row(
-            children: [
-              Expanded(flex: 3, child: _catalogWithShortcut()),
-              SizedBox(width: 360, child: _cart()),
-            ],
-          )
+        ? _tabletSale()
         : _phoneCartOpen
         ? _phoneCurrentSale()
         : Column(
@@ -1250,6 +1251,37 @@ class _State extends State<CashSaleScreen> {
       ),
     );
   }
+
+  Widget _tabletSale() => LayoutBuilder(
+    builder: (context, box) {
+      final tabletShell = widget.tabletCatalogColumns != null;
+      final panelWidth = tabletShell
+          ? 284.0
+          : (box.maxWidth * .44).clamp(284.0, 360.0);
+      final stacked = box.maxWidth < (tabletShell ? 540 : 620);
+      final minimum = 420.0 * _textScale;
+      final panelHeight = stacked
+          ? math.min(minimum, math.max(box.maxHeight * .5, box.maxHeight - 160))
+          : box.maxHeight;
+      final cart = _cart(stacked ? box.maxWidth : panelWidth);
+      return Flex(
+        direction: stacked ? Axis.vertical : Axis.horizontal,
+        children: [
+          Expanded(child: _catalogWithShortcut()),
+          SizedBox(
+            width: stacked ? double.infinity : panelWidth,
+            height: panelHeight,
+            child: panelHeight >= minimum
+                ? cart
+                : SingleChildScrollView(
+                    primary: false,
+                    child: SizedBox(height: minimum, child: cart),
+                  ),
+          ),
+        ],
+      );
+    },
+  );
 
   Widget _catalogWithShortcut() {
     final launcher = widget.cashServicesLauncher;
@@ -1878,8 +1910,9 @@ class _State extends State<CashSaleScreen> {
         );
       });
     }
-    final compact = _phoneLayout;
+    final compact = _compactCatalog;
     final phone = widget.phoneShell;
+    final tabletColumns = widget.tabletCatalogColumns;
     final theme = Theme.of(context);
     final search = AppSearchField(
       hintText: 'Search products...',
@@ -1921,7 +1954,7 @@ class _State extends State<CashSaleScreen> {
                     ),
                   ),
                 )
-              else if (compact && widget.embedded)
+              else if ((compact || tabletColumns != null) && widget.embedded)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
                   child: Align(
@@ -2047,34 +2080,48 @@ class _State extends State<CashSaleScreen> {
                   ? 16
                   : 88,
             ),
-            sliver: SliverGrid.builder(
-              gridDelegate: ProductGridDelegate(
-                context: context,
-                minTileWidth: widget.phoneShell
-                    ? 136
-                    : compact
-                    ? 150
-                    : 184,
-                tileHeight: widget.phoneShell
-                    ? cardHeight
-                    : compact
-                    ? 230
-                    : 360,
-                spacing: compact ? 8 : 12,
-              ),
-              itemCount: shown.length,
-              itemBuilder: (_, i) => widget.phoneShell
-                  ? _phoneTile(shown[i])
-                  : compact
-                  ? _phoneProduct(shown[i])
-                  : _product(shown[i]),
-            ),
+            sliver: tabletColumns != null
+                ? _tabletCatalogGrid(shown, tabletColumns)
+                : SliverGrid.builder(
+                    gridDelegate: ProductGridDelegate(
+                      context: context,
+                      minTileWidth: phone ? 136 : (compact ? 150 : 184),
+                      tileHeight: phone ? cardHeight : (compact ? 230 : 360),
+                      spacing: compact ? 8 : 12,
+                    ),
+                    itemCount: shown.length,
+                    itemBuilder: (_, i) => phone
+                        ? _saleTile(shown[i])
+                        : compact
+                        ? _phoneProduct(shown[i])
+                        : _product(shown[i]),
+                  ),
           ),
       ],
     );
   }
 
-  Widget _phoneTile(Product p) {
+  Widget _tabletCatalogGrid(List<Product> shown, int columns) => SliverLayoutBuilder(
+    builder: (_, box) {
+      const gap = 8.0;
+      final tileWidth = (box.crossAxisExtent - gap * (columns - 1)) / columns;
+      return SliverGrid.builder(
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: columns,
+          crossAxisSpacing: gap,
+          mainAxisSpacing: gap,
+          mainAxisExtent: 184 * _textScale,
+        ),
+        itemCount: shown.length,
+        itemBuilder: (_, index) => _saleTile(
+          shown[index],
+          narrow: tileWidth < 120 * _textScale,
+        ),
+      );
+    },
+  );
+
+  Widget _saleTile(Product p, {bool narrow = false}) {
     final colors = Theme.of(context).colorScheme;
     final out = p.currentQuantity <= 0;
     final low = p.currentQuantity <= p.minimumStockLevel;
@@ -2140,7 +2187,19 @@ class _State extends State<CashSaleScreen> {
                 ],
               ),
             ),
-            if (step)
+            if (narrow)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 2, 8, 6),
+                child: Text(
+                  out
+                      ? 'Out of Stock'
+                      : low ? '${_stockText(p)} left' : _stockText(p),
+                  style: Theme.of(context).textTheme.bodySmall,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              )
+            else if (step)
               ColoredBox(
                 color: colors.primaryContainer,
                 child: Row(
@@ -2407,37 +2466,48 @@ class _State extends State<CashSaleScreen> {
   String _friendlyDecimal(int value, int scale) =>
       standardNumber(value / scale);
 
-  Widget _cart() => Material(
+  Widget _cart(double width) => Material(
     color: Theme.of(context).colorScheme.surface,
     child: SafeArea(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
             child: Row(
               children: [
                 const Expanded(
                   child: Text(
                     'Current Sale',
-                    style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700),
+                    style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700),
                   ),
                 ),
-                OutlinedButton.icon(
-                  onPressed: c.selectedProducts.isEmpty ? null : clearCart,
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.red.shade700,
-                    backgroundColor: Colors.red.shade50,
-                    side: BorderSide(color: Colors.red.shade300),
+                if (width < 350 * _textScale)
+                  IconButton(
+                    tooltip: 'Clear Sale',
+                    onPressed: c.selectedProducts.isEmpty ? null : clearCart,
+                    icon: const Icon(Icons.delete_outline),
+                    color: Theme.of(context).colorScheme.error,
+                  )
+                else
+                  OutlinedButton.icon(
+                    onPressed: c.selectedProducts.isEmpty ? null : clearCart,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.red.shade700,
+                      backgroundColor: Colors.red.shade50,
+                      side: BorderSide(color: Colors.red.shade300),
+                      minimumSize: const Size(0, 36),
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    icon: const Icon(Icons.delete_outline, size: 18),
+                    label: const Text('Clear Sale'),
                   ),
-                  icon: const Icon(Icons.delete_outline),
-                  label: const Text('Clear Sale'),
-                ),
               ],
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
             child: Text(
               '${c.selectedProducts.length} products in cart',
               style: TextStyle(
@@ -2453,6 +2523,8 @@ class _State extends State<CashSaleScreen> {
                 liveRegion: true,
                 child: Text(
                   _cartFeedback!,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: context.semanticColors.success,
                     fontSize: 12,
@@ -2465,7 +2537,9 @@ class _State extends State<CashSaleScreen> {
           Expanded(
             child: c.selectedProducts.isEmpty
                 ? Center(
-                    child: Column(
+                    child: SingleChildScrollView(
+                      primary: false,
+                      child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(
@@ -2480,6 +2554,7 @@ class _State extends State<CashSaleScreen> {
                           style: Theme.of(context).textTheme.bodyMedium,
                         ),
                       ],
+                      ),
                     ),
                   )
                 : Scrollbar(
@@ -2573,7 +2648,8 @@ class _State extends State<CashSaleScreen> {
                                             .bodySmall,
                                       ),
                                       const SizedBox(height: 6),
-                                      Row(
+                                      Wrap(
+                                        crossAxisAlignment: WrapCrossAlignment.center,
                                         children: [
                                           IconButton.filledTonal(
                                             visualDensity:
@@ -2633,106 +2709,63 @@ class _State extends State<CashSaleScreen> {
                   ),
           ),
           const Divider(height: 1),
-          Flexible(
-            fit: FlexFit.loose,
-            child: SingleChildScrollView(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+          Padding(
+              padding: const EdgeInsets.fromLTRB(14, 8, 14, 6),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
                   children: [
-                    Wrap(
-                      alignment: WrapAlignment.spaceBetween,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 8,
-                      children: [
-                        const Text(
-                          'TOTAL',
-                          style: TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        Text(
-                          money(c.totalCentavos),
-                          style: const TextStyle(
-                            fontSize: 26,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    FilledButton.icon(
-                      onPressed: c.totalCentavos == 0 || saving ? null : save,
-                      icon: const Icon(Icons.check_circle),
-                      label: Text(
-                        saving ? 'Saving...' : 'Review & Complete Sale',
+                    const Text(
+                      'TOTAL',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
                       ),
                     ),
-                    if (widget.onUtang != null) ...[
-                      const SizedBox(height: 6),
-                      OutlinedButton.icon(
-                        onPressed: c.totalCentavos == 0 || saving
-                            ? null
-                            : checkoutUtang,
-                        icon: const Icon(Icons.people_alt),
-                        label: const Text('UTANG'),
+                    Text(
+                      money(c.totalCentavos),
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
                       ),
-                    ],
-                    const SizedBox(height: 8),
-                    _lastTransactionCard(),
-                    if (widget.repository != null) ...[
-                      const SizedBox(height: 8),
-                      InkWell(
-                        borderRadius: BorderRadius.circular(10),
-                        onTap: () => _showHistory(todayOnly: true),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 9,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Theme.of(context)
-                                .colorScheme
-                                .surfaceContainerLow,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Row(
-                            children: [
-                              const Icon(Icons.today, size: 20),
-                              const SizedBox(width: 10),
-                              const Expanded(
-                                child: Text(
-                                  "TODAY'S SALES",
-                                  style: TextStyle(fontWeight: FontWeight.w700),
-                                ),
-                              ),
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.end,
-                                children: [
-                                  Text(
-                                    money(todaySalesTotal),
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                  Text(
-                                    '$todayTransactionCount transactions',
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .bodySmall,
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
+                    ),
                   ],
                 ),
-              ),
+                const SizedBox(height: 5),
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(44),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  onPressed: c.totalCentavos == 0 || saving ? null : save,
+                  icon: const Icon(Icons.check_circle, size: 18),
+                  label: Text(
+                    saving ? 'Saving...' : 'Review & Complete Sale',
+                  ),
+                ),
+                if (widget.onUtang != null) ...[
+                  const SizedBox(height: 4),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size.fromHeight(42),
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    onPressed: c.totalCentavos == 0 || saving
+                        ? null
+                        : checkoutUtang,
+                    icon: const Icon(Icons.people_alt, size: 18),
+                    label: const Text('UTANG'),
+                  ),
+                ],
+                const SizedBox(height: 5),
+                _lastTransactionCard(),
+              ],
             ),
           ),
         ],
@@ -2776,16 +2809,17 @@ class _State extends State<CashSaleScreen> {
                       'LAST TRANSACTION',
                       style: TextStyle(fontWeight: FontWeight.w700),
                     ),
-                    Row(
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
                       children: [
-                        Expanded(
-                          child: Text(
-                            money(sale.totalCentavos),
-                            style: TextStyle(
-                              fontSize: 21,
-                              fontWeight: FontWeight.w700,
-                              color: accent,
-                            ),
+                        Text(
+                          money(sale.totalCentavos),
+                          style: TextStyle(
+                            fontSize: 21,
+                            fontWeight: FontWeight.w700,
+                            color: accent,
                           ),
                         ),
                         const Text(

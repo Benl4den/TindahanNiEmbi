@@ -13,6 +13,7 @@ Future<bool> showPackageStockInDialog({
   required Product product,
   required ProductUnitRepository repository,
   int suggestedBaseQuantity = 0,
+  bool tabletRestock = false,
 }) async {
   final packages = await repository.purchasePackages(product.id);
   if (!context.mounted) return false;
@@ -56,13 +57,39 @@ Future<bool> showPackageStockInDialog({
         final packageName = selected.name.trim();
         final shortName = packageName.length <= 16;
         final content = AlertDialog(
-          title: Text('Stock In — ${product.name}'),
+          title: tabletRestock
+              ? Row(
+                  children: [
+                    CircleAvatar(
+                      backgroundColor: Theme.of(dialog)
+                          .colorScheme
+                          .primaryContainer,
+                      foregroundColor: Theme.of(dialog)
+                          .colorScheme
+                          .onPrimaryContainer,
+                      child: const Icon(Icons.move_to_inbox_outlined),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(child: Text('Stock In')),
+                  ],
+                )
+              : Text('Stock In — ${product.name}'),
           content: SizedBox(
             width: 500,
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (tabletRestock) ...[
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(product.name),
+                      subtitle: Text(
+                        'On hand: ${_friendly(product.currentQuantity, product)}',
+                      ),
+                    ),
+                    const Divider(height: 20),
+                  ],
                   DropdownButtonFormField<PurchasePackage>(
                     isExpanded: true,
                     initialValue: selected,
@@ -156,15 +183,47 @@ Future<bool> showPackageStockInDialog({
                     ),
                   ),
                   const SizedBox(height: 16),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      packagesCount > 0
-                          ? '$packagesCount × ${selected.name} = ${_friendly(total, product)} added'
-                          : 'Enter how many packages were received.',
-                      style: const TextStyle(fontWeight: FontWeight.w700),
+                  if (tabletRestock)
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Theme.of(dialog).colorScheme.surfaceContainer,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Stock after receiving',
+                            style: Theme.of(dialog).textTheme.labelLarge,
+                          ),
+                          Text(
+                            packagesCount > 0
+                                ? _friendly(
+                                    product.currentQuantity + total,
+                                    product,
+                                  )
+                                : '—',
+                            style: Theme.of(dialog).textTheme.titleLarge,
+                          ),
+                          if (packagesCount > 0)
+                            Text(
+                              '$packagesCount × ${selected.name} • ${_friendly(total, product)} added',
+                            ),
+                        ],
+                      ),
+                    )
+                  else
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        packagesCount > 0
+                            ? '$packagesCount × ${selected.name} = ${_friendly(total, product)} added'
+                            : 'Enter how many packages were received.',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
                     ),
-                  ),
                   if (error != null) ...[
                     const SizedBox(height: 10),
                     Text(

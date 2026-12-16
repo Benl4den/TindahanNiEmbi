@@ -50,6 +50,22 @@ class CustomerAccountDetailsView extends StatelessWidget {
           .putIfAbsent('${day.year}-${day.month}-${day.day}', () => [])
           .add(entry);
     }
+    if (!phone) {
+      final height = MediaQuery.sizeOf(context).height - kToolbarHeight - 22;
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(24, 10, 24, 12),
+        child: SizedBox(
+          height: height,
+          child: Column(
+            children: [
+              _profile(context),
+              const SizedBox(height: 6),
+              Expanded(child: _tabletColumns(context, groups, balances)),
+            ],
+          ),
+        ),
+      );
+    }
     return ListView(
       padding: phone
           ? EdgeInsets.fromLTRB(
@@ -181,6 +197,118 @@ class CustomerAccountDetailsView extends StatelessWidget {
     );
   }
 
+  Widget _tabletColumns(
+    BuildContext context,
+    Map<String, List<CustomerLedgerEntry>> groups,
+    Map<int, int> balances,
+  ) => LayoutBuilder(
+    builder: (context, box) {
+      final historyEntries = <Widget>[];
+      if (filter == 'Products on UTANG') {
+        if (details.products.isEmpty) {
+          historyEntries.add(_empty(context, 'No products on UTANG yet.'));
+        } else {
+          historyEntries.addAll(
+            details.products.map(
+              (item) => Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: _surface(
+                  context,
+                  ListTile(
+                    dense: true,
+                    leading: _icon(context, Icons.shopping_bag_outlined),
+                    title: Text(
+                      item.name,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    subtitle: Text(
+                      '${item.quantity} ${item.option} • ${_dateTime(context, item.occurredAt.toLocal())}',
+                    ),
+                    trailing: Text(
+                      standardMoney(item.lineTotalCentavos),
+                      style: TextStyle(
+                        color: context.semanticColors.utang,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        }
+      } else if (groups.isEmpty) {
+        historyEntries.add(_empty(context, 'No transactions in this view yet.'));
+      } else {
+        historyEntries.addAll(
+          groups.values.map(
+            (group) => Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: _historyCard(context, group, balances),
+            ),
+          ),
+        );
+      }
+      final history = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Account History',
+            style: Theme.of(context).textTheme.titleLarge?.copyWith(
+              fontSize: 20,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 8),
+          _filterChips(context),
+          const SizedBox(height: 10),
+          Expanded(
+            child: SingleChildScrollView(
+              padding: EdgeInsets.zero,
+              child: Column(children: historyEntries),
+            ),
+          ),
+        ],
+      );
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(width: box.maxWidth * .32, child: _balanceCard(context)),
+          const SizedBox(width: 18),
+          Expanded(child: history),
+        ],
+      );
+    },
+  );
+
+  Widget _filterChips(BuildContext context) => Wrap(
+    spacing: 6,
+    runSpacing: 4,
+    children: filters.map((value) {
+      final selected = value == filter;
+      return ChoiceChip(
+        label: Text(value),
+        avatar: selected && value == 'All'
+            ? Icon(
+                Icons.check,
+                size: 15,
+                color: Theme.of(context).colorScheme.onPrimary,
+              )
+            : null,
+        selected: selected,
+        onSelected: (_) => onFilterChanged(value),
+        labelStyle: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          color: selected ? Theme.of(context).colorScheme.onPrimary : null,
+        ),
+        selectedColor: Theme.of(context).colorScheme.primary,
+        side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      );
+    }).toList(),
+  );
+
   Widget _profile(BuildContext context) {
     final phone = isCustomerPhone(context);
     final customer = details.customer;
@@ -210,8 +338,10 @@ class CustomerAccountDetailsView extends StatelessWidget {
                 children: [
                   Text(
                     customer.fullName,
-                    style: Theme.of(context).textTheme.headlineSmall
-                        ?.copyWith(fontWeight: FontWeight.w700),
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      fontSize: phone ? null : 22,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                   const SizedBox(height: 3),
                   _profileLine(
@@ -273,7 +403,7 @@ class CustomerAccountDetailsView extends StatelessWidget {
   Widget _balanceCard(BuildContext context) => _surface(
     context,
     Padding(
-      padding: EdgeInsets.all(isCustomerPhone(context) ? 12 : 24),
+              padding: EdgeInsets.all(isCustomerPhone(context) ? 12 : 12),
       child: LayoutBuilder(
         builder: (context, box) {
           final phone = isCustomerPhone(context);
@@ -294,13 +424,13 @@ class CustomerAccountDetailsView extends StatelessWidget {
                   standardMoney(currentBalanceCentavos),
                   maxLines: 1,
                   style: Theme.of(context).textTheme.displaySmall?.copyWith(
-                    fontSize: phone ? 26 : 40,
+                    fontSize: phone ? 26 : 28,
                     fontWeight: FontWeight.w800,
                     color: context.semanticColors.utang,
                   ),
                 ),
               ),
-              SizedBox(height: phone ? 8 : 18),
+              SizedBox(height: phone ? 8 : 8),
               LayoutBuilder(
                 builder: (context, metricsBox) {
                   final values = [
@@ -318,7 +448,9 @@ class CustomerAccountDetailsView extends StatelessWidget {
                       children: [
                         for (final (label, value) in values)
                           Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 3),
+                            padding: EdgeInsets.symmetric(
+                              vertical: phone ? 3 : 1,
+                            ),
                             child: Wrap(
                               alignment: WrapAlignment.spaceBetween,
                               spacing: 8,
@@ -376,8 +508,17 @@ class CustomerAccountDetailsView extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               SizedBox(
-                height: phone ? null : 58,
+                height: phone ? null : 40,
                 child: FilledButton.icon(
+                  style: phone
+                      ? null
+                      : FilledButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          textStyle: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                   onPressed: currentBalanceCentavos > 0
                       ? onRecordPayment
                       : null,
@@ -385,14 +526,25 @@ class CustomerAccountDetailsView extends StatelessWidget {
                   label: const Text('Record Payment'),
                 ),
               ),
-              SizedBox(height: phone ? 2 : 10),
+              SizedBox(height: phone ? 2 : 4),
               if (actionWidth >= 540)
                 Row(
                   children: [
                     Expanded(
                       child: SizedBox(
-                        height: phone ? null : 54,
+                        height: phone ? null : 38,
                         child: OutlinedButton.icon(
+                          style: phone
+                              ? null
+                              : OutlinedButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 4,
+                                  ),
+                                  textStyle: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
                           onPressed: onNewUtang,
                           icon: const Icon(Icons.add),
                           label: const Text('New UTANG Sale'),
@@ -403,8 +555,19 @@ class CustomerAccountDetailsView extends StatelessWidget {
                       const SizedBox(width: 10),
                       Expanded(
                         child: SizedBox(
-                          height: phone ? null : 54,
+                          height: phone ? null : 38,
                           child: OutlinedButton.icon(
+                            style: phone
+                                ? null
+                                : OutlinedButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 4,
+                                    ),
+                                    textStyle: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
                             onPressed: onAddExisting,
                             icon: const Icon(Icons.receipt_long_outlined),
                             label: const Text('Add Existing UTANG Amount'),
@@ -416,18 +579,36 @@ class CustomerAccountDetailsView extends StatelessWidget {
                 )
               else ...[
                 SizedBox(
-                  height: phone ? null : 54,
+                  height: phone ? null : 38,
                   child: OutlinedButton.icon(
+                    style: phone
+                        ? null
+                        : OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                            textStyle: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                     onPressed: onNewUtang,
                     icon: const Icon(Icons.add),
                     label: const Text('New UTANG Sale'),
                   ),
                 ),
                 if (onAddExisting != null) ...[
-                  SizedBox(height: phone ? 2 : 10),
+                  SizedBox(height: phone ? 2 : 4),
                   SizedBox(
-                    height: phone ? null : 54,
+                    height: phone ? null : 38,
                     child: OutlinedButton.icon(
+                      style: phone
+                          ? null
+                          : OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(horizontal: 4),
+                              textStyle: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                       onPressed: onAddExisting,
                       icon: const Icon(Icons.receipt_long_outlined),
                       label: const Text('Add Existing UTANG Amount'),
@@ -450,7 +631,7 @@ class CustomerAccountDetailsView extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     financial,
-                    SizedBox(height: phone ? 8 : 20),
+                    SizedBox(height: phone ? 8 : 14),
                     actions,
                   ],
                 );
@@ -463,12 +644,19 @@ class CustomerAccountDetailsView extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.start,
     mainAxisSize: MainAxisSize.min,
     children: [
-      Text(label, style: Theme.of(context).textTheme.bodySmall),
+      Text(
+        label,
+        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+          fontSize: isCustomerPhone(context) ? null : 11,
+        ),
+      ),
       const SizedBox(height: 3),
       Text(
         value,
-        style: Theme.of(context).textTheme.titleSmall
-            ?.copyWith(fontWeight: FontWeight.w700),
+        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+          fontSize: isCustomerPhone(context) ? null : 12,
+          fontWeight: FontWeight.w700,
+        ),
       ),
     ],
   );
@@ -490,7 +678,7 @@ class CustomerAccountDetailsView extends StatelessWidget {
           initiallyExpanded: true,
           tilePadding: isCustomerPhone(context)
               ? const EdgeInsets.symmetric(horizontal: 12)
-              : const EdgeInsets.symmetric(horizontal: 20, vertical: 3),
+              : const EdgeInsets.symmetric(horizontal: 16, vertical: 1),
           childrenPadding: isCustomerPhone(context)
               ? const EdgeInsets.symmetric(horizontal: 12)
               : const EdgeInsets.fromLTRB(20, 0, 20, 12),
@@ -502,7 +690,9 @@ class CustomerAccountDetailsView extends StatelessWidget {
             children: [
               Text(
                 _shortDate(date),
-                style: Theme.of(context).textTheme.titleMedium,
+                style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
               ),
               Text(
                 '${group.length} ${group.length == 1 ? 'transaction' : 'transactions'}',
@@ -602,8 +792,10 @@ class CustomerAccountDetailsView extends StatelessWidget {
             children: [
               Text(
                 title,
-                style: Theme.of(context).textTheme.titleSmall
-                    ?.copyWith(fontWeight: FontWeight.w700),
+                style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                  fontSize: isCustomerPhone(context) ? null : 15,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
               const SizedBox(height: 3),
               Text(
@@ -634,7 +826,7 @@ class CustomerAccountDetailsView extends StatelessWidget {
         : null;
     return Padding(
       padding: EdgeInsets.symmetric(
-        vertical: isCustomerPhone(context) ? 8 : 16,
+        vertical: isCustomerPhone(context) ? 8 : 10,
       ),
       child: LayoutBuilder(
         builder: (context, box) {
@@ -699,17 +891,19 @@ class CustomerAccountDetailsView extends StatelessWidget {
       const SizedBox(height: 3),
       Text(
         value,
-        style: Theme.of(context).textTheme.titleMedium
-            ?.copyWith(color: color, fontWeight: FontWeight.w800),
+        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+          color: color,
+          fontWeight: FontWeight.w700,
+        ),
       ),
     ],
   );
 
   Widget _icon(BuildContext context, IconData icon) => CircleAvatar(
-    radius: isCustomerPhone(context) ? 18 : 27,
+    radius: isCustomerPhone(context) ? 18 : 22,
     backgroundColor: context.semanticColors.success.withValues(alpha: .22),
     foregroundColor: context.semanticColors.success,
-    child: Icon(icon, size: isCustomerPhone(context) ? 18 : null),
+    child: Icon(icon, size: isCustomerPhone(context) ? 18 : 20),
   );
 
   Widget _surface(BuildContext context, Widget child) => Material(

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:sqflite/sqflite.dart';
 
 import '../models/product.dart';
+import 'dashboard_repository.dart';
 import 'product_sales_ranking.dart';
 
 class RestockItem {
@@ -298,7 +299,7 @@ class DailyClosingSnapshot {
   final DateTime closedAt;
 }
 
-enum SalesRange { today, week, month }
+enum SalesRange { today, week, month, custom }
 
 typedef SalesPoint = ({DateTime at, int cents});
 
@@ -310,7 +311,13 @@ class PhoneSalesReport {
     required this.salesCount,
     required this.utangCount,
     required this.utangAdded,
+    required this.start,
+    required this.endExclusive,
+    required this.costOfSales,
   });
+  final DateTime start, endExclusive;
+  final int? costOfSales;
+  int? get grossProfit => costOfSales == null ? null : total - costOfSales!;
   final SalesRange range;
   final DailyClosingSummary summary;
   final List<SalesPoint> points;
@@ -467,51 +474,62 @@ class OperationsRepository {
       WHERE COALESCE(u.is_existing_balance,0)=0
     ''';
 
-  Future<PhoneSalesReport> phoneSales(SalesRange range, {DateTime? now}) =>
-      db.transaction((tx) async {
-        final local = (now ?? DateTime.now()).toLocal();
-        final hourly = range == SalesRange.today;
-        final firstDay = switch (range) {
-          SalesRange.today => local.day,
-          SalesRange.week => local.day - local.weekday + 1,
-          SalesRange.month => 1,
-        };
-        final start = DateTime(local.year, local.month, firstDay);
-        final end = DateTime(
-          local.year,
-          local.month,
-          local.day,
-          hourly ? local.hour + 1 : 24,
-        );
-        final args = [
-          start.toUtc().toIso8601String(),
-          end.toUtc().toIso8601String(),
-        ];
-        final summary = await _daily(tx, start, endDate: end);
-        // SQLite rounds fractional seconds when parsing timestamps. Strip
-        // fractions before grouping so 23:59:59.9999 stays on the right day.
-        final rows = await tx.rawQuery('''
+  Future<PhoneSalesReport> phoneSales(
+    SalesRange range, {
+    DateTime? now,
+    DateTime? customStart,
+    DateTime? customEnd,
+  }) => db.transaction((tx) async {
+    final local = (now ?? DateTime.now()).toLocal();
+    final hourly = range == SalesRange.today;
+    final first = switch (range) {
+      SalesRange.today => local,
+      SalesRange.week => DateTime(
+        local.year,
+        local.month,
+        local.day - local.weekday + 1,
+      ),
+      SalesRange.month => DateTime(local.year, local.month),
+      SalesRange.custom => customStart ?? local,
+    };
+    final last = range == SalesRange.custom ? customEnd ?? local : local;
+    final start = DateTime(first.year, first.month, first.day);
+    final end = DateTime(
+      last.year,
+      last.month,
+      last.day,
+      hourly ? local.hour + 1 : 24,
+    );
+    if (!start.isBefore(end)) throw ArgumentError('Invalid sales period');
+    final args = [
+      start.toUtc().toIso8601String(),
+      end.toUtc().toIso8601String(),
+    ];
+    final summary = await _daily(tx, start, endDate: end, dashboard: true);
+    // SQLite rounds fractional seconds when parsing timestamps. Strip
+    // fractions before grouping so 23:59:59.9999 stays on the right day.
+    final rows = await tx.rawQuery('''
           WITH paid AS ($_cashMovements), credit AS ($_utangMovements),
           sales AS (
             SELECT stamp,amount FROM paid WHERE method IN ('CASH','GCASH','MAYA')
             UNION ALL SELECT stamp,amount FROM credit
           )
-          SELECT CAST(strftime('${hourly ? '%H' : '%d'}',substr(stamp,1,19),'localtime') AS INTEGER) bucket,
+          SELECT strftime('${hourly ? '%H' : '%Y-%m-%d'}',substr(stamp,1,19),'localtime') bucket,
             SUM(amount) amount FROM sales WHERE stamp>=? AND stamp<? GROUP BY bucket
         ''', args);
-        final amounts = {
-          for (final row in rows) row['bucket'] as int: row['amount'] as int,
-        };
-        final points = List.generate(
-          hourly ? local.hour + 1 : local.day - firstDay + 1,
-          (i) {
-            final at = hourly
-                ? DateTime(local.year, local.month, local.day, i)
-                : DateTime(local.year, local.month, firstDay + i);
-            return (at: at, cents: amounts[hourly ? i : at.day] ?? 0);
-          },
-        );
-        final counts = (await tx.rawQuery('''
+    final amounts = {
+      for (final row in rows) row['bucket'] as String: row['amount'] as int,
+    };
+    final points = <SalesPoint>[];
+    for (var i = 0; ; i++) {
+      final at = hourly
+          ? DateTime(start.year, start.month, start.day, i)
+          : DateTime(start.year, start.month, start.day + i);
+      if (!at.isBefore(end)) break;
+      final key = hourly ? i.toString().padLeft(2, '0') : _dayKey(at);
+      points.add((at: at, cents: amounts[key] ?? 0));
+    }
+    final counts = (await tx.rawQuery('''
           SELECT (SELECT COUNT(*) FROM cash_sales WHERE status='POSTED' AND occurred_at>=?1 AND occurred_at<?2) paid,
             (SELECT COUNT(*) FROM utang_transactions WHERE status='POSTED' AND COALESCE(is_existing_balance,0)=0 AND occurred_at>=?1 AND occurred_at<?2) credit,
             COALESCE(SUM(l.amount_change_centavos),0) existing,
@@ -520,16 +538,24 @@ class OperationsRepository {
           WHERE u.is_existing_balance=1 AND l.entry_type IN ('UTANG','UTANG_REVERSAL')
           AND l.occurred_at>=?1 AND l.occurred_at<?2
         ''', args)).single;
-        final credit = counts['credit']! as int;
-        return PhoneSalesReport(
-          range: range,
-          summary: summary,
-          points: points,
-          salesCount: (counts['paid']! as int) + credit,
-          utangCount: credit + (counts['existing_count']! as int),
-          utangAdded: summary.newUtang + (counts['existing']! as int),
-        );
-      });
+    final credit = counts['credit']! as int;
+    return PhoneSalesReport(
+      range: range,
+      start: start,
+      endExclusive: end,
+      costOfSales: await dashboardCostOfSales(
+        tx,
+        args.first,
+        args.last,
+        summary.totalSales + summary.newUtang,
+      ),
+      summary: summary,
+      points: points,
+      salesCount: (counts['paid']! as int) + credit,
+      utangCount: credit + (counts['existing_count']! as int),
+      utangAdded: summary.newUtang + (counts['existing']! as int),
+    );
+  });
 
   Future<DailyClosingSummary> daily(DateTime date, {DateTime? endDate}) =>
       db.transaction((tx) => _daily(tx, date, endDate: endDate));
@@ -538,6 +564,7 @@ class OperationsRepository {
     DatabaseExecutor source,
     DateTime date, {
     DateTime? endDate,
+    bool dashboard = false,
   }) async {
     final local = DateTime(date.year, date.month, date.day),
         start = local.toUtc().toIso8601String(),
@@ -652,7 +679,7 @@ class OperationsRepository {
       start: start,
       end: end,
       limit: 5,
-      includeReversed: true,
+      includeReversed: !dashboard,
       useSaleSnapshots: true,
     );
     return DailyClosingSummary(
