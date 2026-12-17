@@ -1,3 +1,4 @@
+import '../../../services/utang_export_service.dart';
 import '../../../core/layout/tablet_layout.dart';
 
 import 'dart:io';
@@ -813,6 +814,7 @@ class _State extends State<AppShell> {
     AppDestination.dailyClosing =>
       widget.role == UserRole.owner
           ? DailyClosingScreen(
+          exportService: UtangExportService(widget.database, actorRole: 'OWNER'),
               repository: OperationsRepository(widget.database),
             )
           : _denied(),

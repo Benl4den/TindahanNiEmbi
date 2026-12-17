@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../../../services/utang_export_service.dart';
+import '../../utang/presentation/utang_export_screen.dart';
 
 import 'daily_closing_overview.dart';
 
@@ -9,8 +11,9 @@ import '../../help/help_button.dart';
 import '../../help/help_content.dart';
 
 class DailyClosingScreen extends StatefulWidget {
-  const DailyClosingScreen({super.key, required this.repository});
+  const DailyClosingScreen({super.key, required this.repository, this.exportService});
   final OperationsRepository repository;
+  final UtangExportService? exportService;
   @override
   State<DailyClosingScreen> createState() => _State();
 }
@@ -132,6 +135,8 @@ class _State extends State<DailyClosingScreen> {
               ),
               const SizedBox(height: 16),
               DailyClosingOverview(summary: x),
+              if (widget.exportService != null && DateUtils.isSameDay(date, DateTime.now()))
+                UtangExportCard(service: widget.exportService!),
               const Divider(height: 40),
               Row(
                 children: [

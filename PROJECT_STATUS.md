@@ -1,7 +1,7 @@
 # TindaSari PH — project status
 
 - Last reviewed: **2026-12-17** (Asia/Manila)
-- Git baseline: `main` at `36469cf`. The tablet foundation and shared tablet styling are committed. Local generated Android build files and dependency-lock changes are separated from committed behavior. The verified store tablet baseline remains December 6, 2026.
+- Git baseline: `main` at `6ba2e55`. UTANG PDF export changes described below are local/uncommitted. The verified store tablet baseline remains December 6, 2026.
 - Purpose: the starting point for future work, feature tracking, and recommendations.
 
 ## How to read this file
@@ -15,6 +15,21 @@
 This initial review used the conversation available in this thread, the current files, tests, and Git history. It cannot recover requirements from separate chats that are not present here. Add any such requirements when they become available. The code and tests are the source of truth for implemented behavior; a conversation alone is not proof that something shipped.
 
 ## Current snapshot
+
+- **Tablet UTANG export placement, local/uncommitted (2026-12-17)** — Moved compact export status and Export UTANG into the app bar beside Help at suitable tablet workspace widths. Removed the duplicate body strip there. Phone placement is unchanged, and narrow or enlarged-text tablet windows retain the body placement to avoid header crowding. No tests, analysis, builds or screen-size checks by owner request. Visual verification pending.
+
+- **Mga Nangutang redesign, local/uncommitted (2026-12-17)** — Applied approved hierarchy to phone and tablet via `utang_accounts_layout.dart`. Unified summary panel, compact export status/action, search and Add Customer, and aligned tablet customer columns with subtle row separators. Phones and narrow/enlarged-text layouts use stacked customer information. Sufficiently tall wide windows keep controls above an independently scrolling list; short windows allow the full page to scroll. The export reminder remains in Daily Closing. Existing customer queries, account navigation, permissions and balances are preserved. No sizes tested, tests, analysis or builds by explicit owner request. Layout and performance verification remain pending. No production deployment.
+
+- **Readable PDF dates and transaction rows, local/uncommitted (2026-12-17)** — Shared phone/tablet export uses `Dec 17, 2026 · 8:55 PM`, with separate date/time lines in tables and a `Generated on` header. Product descriptions replace purchase headings, multiple items are grouped under one transaction amount and balance, and displayed record numbers are removed. Existing UTANG, payment, correction and reversal labels remain readable, while stored identifiers and balances are unchanged. Owner screenshots confirm basic PDF rendering now works on the emulator, resolving the earlier missing-plugin preview blocker for that session. These new formatting changes have no tested screen sizes or runtime verification. Tests, analysis and builds explicitly skipped by request. No production deployment.
+
+- **Emulator build and launch update (2026-12-17)** — Supersedes the earlier compilation-unverified and installation-pending notes below. Owner ran `flutter run -d emulator-5554`; supplied output confirms debug APK compilation succeeded, followed by an ADB launch exit 255. Agent checked the installed package, retried `am start -W` successfully (`Status: ok`, existing top-most instance), and confirmed MainActivity as `topResumedActivity`. Recent logs contained no matching Flutter/plugin exceptions. The launch failure is resolved for the current session; its original cause is undetermined. PDF preview and ZIP backup/restore still require functional verification. No additional build, tests, data clearing or production deployment performed. Gradle/AGP/Kotlin warnings did not prevent this successful owner build.
+
+- **PDF preview blocked in existing emulator installation (2026-12-17)** — Owner screenshot shows `Unable to display the document`. Read-only emulator-5554 logs confirm `MissingPluginException` for `printingInfo` on `net.nfet.printing`. The running Android installation lacks the newly added printing plugin. A full development stop/build/run is required to include native plugin code; hot restart cannot install it. No build or installation performed because the owner requested no builds/testing. PDF rendering and ZIP compatibility remain unverified after that required installation step. Production tablet untouched.
+
+- **PDF dependency incompatibility, resolved in dependency configuration locally (2026-12-17)** — Owner reported `image` 4.11.0 failing to compile because `archive` 4.3.0 lacks `ZLibDecoder.decodeLazy`. Raised the direct constraint to `archive: ^4.7.1` and successfully ran `flutter pub get`; only archive changed, resolving to 4.7.1. Compilation and ZIP backup/restore compatibility remain unverified because tests, analysis and builds are still excluded by owner instruction. No financial data, backup implementation or production installation changes.
+
+- **UTANG PDF export, implemented locally/uncommitted, verification pending (2026-12-17)** — Owner-only export actions on both phone and tablet customer lists and account profiles. Summary includes all outstanding accounts, including archived customers. Detailed reports default to outstanding customers with an option for all customers, including fully paid accounts. Individual statements include recorded history, payments, reversals and correction links. New `utang_export_service.dart` reads a consistent SQLite snapshot, uses integer ledger balances and historical item values, renders A4 PDFs off the UI isolate, and stores an export fingerprint in existing settings. New `utang_export_screen.dart` provides preview, save, Android sharing, printing and export status. Saving records a consolidated export, sharing requires owner confirmation, preview/printing/individual statements do not update consolidated status. Optional Daily Closing card covers today's records. No financial schema, ZIP Backup & Restore, signing, application ID or production installation changes.
+- **UTANG export verification limits** — Owner explicitly requested no tests, analysis or builds to conserve usage and reported 93% on the five-hour Codex meter. No screen sizes, enlarged text, native actions, pagination, font rendering, performance or production upgrades have been tested. Dependencies resolved successfully (`pdf` 3.13.1, `printing` 5.15.1). Reports and status currently load the full UTANG snapshot in memory, so large-data performance remains unverified. Restored export metadata represents historical export activity and cannot prove external retention. Before production deployment, verify compatibility with the December 6 DBR-W09 installation and preservation of live records using a fresh verified backup. The installed production baseline is unchanged.
 
 - **UTANG customer profile, local/uncommitted** — Tablet account details use the approved side-by-side arrangement. The profile header and balance/actions column stay fixed while only the transaction entries below the Account History title and filters scroll. The history starts closer to the header and the left card uses tighter tablet spacing so all actions fit without overflow. Phone sizing remains unchanged. Owner visual verification is pending; no test or build was run by request.
 
@@ -257,6 +272,16 @@ These entries are in `3186815`. Check `git status` for any later local changes.
 | 2026-12-17 | Applied the phone Dashboard feature set to tablet windows with orientation-aware content width and spacing. | Tablet Dashboard now uses the shared responsive phone feature presentation; no test or build was run by owner request. |
 
 ## Update rule
+
+- 2026-12-17 — Moved tablet UTANG export controls into the header as marked in the owner screenshot. No runtime checks by request.
+
+- 2026-12-17 — Implemented the approved Mga Nangutang redesign for phones and tablets, including compact export status. Source edits only, no runtime or automated verification by owner instruction.
+
+- 2026-12-17 — Applied approved PDF date/time and transaction wording changes for phones and tablets. Removed duplicate purchase totals and visible transaction numbers. Verification remains pending at the owner's request.
+
+- 2026-12-17 — Fixed the reported PDF dependency mismatch by upgrading archive from 4.3.0 to 4.7.1 in the dependency configuration and lockfile. Dependency resolution succeeded. No tests, analysis, build or deployment performed.
+
+- 2026-12-17 — Added UTANG PDF export for phones and tablets, export metadata and optional Daily Closing reminder. Preserved ZIP recovery and existing financial tables. Package resolution completed. Tests, analysis, builds and device checks were skipped at the owner's request. Implementation remains local/uncommitted and unverified for production.
 
 Phase 1 UI work covers the tablet foundation. Individual screen redesigns require a separate request. For each new request, use the user's stated layout. If unspecified, ask “Phone, tablet, or both?” and wait before editing UI. Preserve layouts outside the selected scope. Record the scope, sizes checked, results and any unverified behavior.
 

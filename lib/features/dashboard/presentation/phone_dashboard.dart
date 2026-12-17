@@ -1,3 +1,4 @@
+import '../../../services/utang_export_service.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -184,6 +185,7 @@ class _PhoneDashboardState extends State<PhoneDashboard>
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => DailyClosingScreen(
+          exportService: UtangExportService(widget.database, actorRole: 'OWNER'),
           repository: OperationsRepository(widget.database),
         ),
       ),

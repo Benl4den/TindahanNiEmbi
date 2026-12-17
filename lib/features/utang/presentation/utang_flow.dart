@@ -1,5 +1,8 @@
+import 'utang_accounts_layout.dart';
 import 'package:tindahan_ni_embi/core/theme/tablet_theme.dart';
 import 'dart:io';
+import '../../../services/utang_export_service.dart';
+import 'utang_export_screen.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -146,173 +149,29 @@ class _UtangCustomerScreenState extends State<UtangCustomerScreen> {
     return _page(context, false);
   }
 
-  Widget _page(BuildContext context, bool phone) => Scaffold(
+  Widget _page(BuildContext context, bool phone) => LayoutBuilder(builder: (context, box) {
+    final headerExport = !phone && box.maxWidth >=
+        520 * MediaQuery.textScalerOf(context).scale(14) / 14;
+    return Scaffold(
     appBar: AppBar(
       titleSpacing: phone ? 12 : null,
       title: const Text('Mga Nangutang'),
-      actions: const [HelpButton(topic: HelpTopicId.utang)],
-    ),
-    body: CustomScrollView(
-      slivers: [
-        SliverToBoxAdapter(
-          child: FutureBuilder<List<Customer>>(
-            future: allCustomers,
-            builder: (_, snapshot) {
-              if (snapshot.hasError) {
-                return Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-                  child: Row(
-                    children: [
-                      const Expanded(
-                        child: Text('Could not load UTANG summary.'),
-                      ),
-                      TextButton(
-                        onPressed: () => setState(reload),
-                        child: const Text('Retry'),
-                      ),
-                    ],
-                  ),
-                );
-              }
-              if (!snapshot.hasData) {
-                return const Padding(
-                  padding: EdgeInsets.fromLTRB(20, 16, 20, 0),
-                  child: LinearProgressIndicator(),
-                );
-              }
-              final customers = snapshot.data ?? const <Customer>[];
-              final owing = customers
-                  .where((x) => x.balanceCentavos > 0)
-                  .toList();
-              final total = owing.fold<int>(
-                0,
-                (sum, x) => sum + x.balanceCentavos,
-              );
-              final recent = customers
-                  .where(
-                    (x) =>
-                        x.lastPaymentAt != null &&
-                        x.lastPaymentAt!.isAfter(
-                          DateTime.now().subtract(const Duration(days: 7)),
-                        ),
-                  )
-                  .length;
-              if (phone) {
-                return _phoneSummary(context, total, owing.length, recent);
-              }
-              final balance = _utangMetric(
-                'Outstanding UTANG',
-                standardMoney(total),
-                context.semanticColors.utang,
-              );
-              final customersWithBalance = _utangMetric(
-                'Customers with balance',
-                '${owing.length}',
-                context.semanticColors.utang,
-              );
-              final recentlyPaid = _utangMetric(
-                'Paid in last 7 days',
-                '$recent',
-                context.semanticColors.success,
-              );
-              return Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-                child: LayoutBuilder(
-                  builder: (_, constraints) => constraints.maxWidth < 600
-                      ? Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            balance,
-                            const SizedBox(height: 12),
-                            IntrinsicHeight(
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  Expanded(child: customersWithBalance),
-                                  const SizedBox(width: 12),
-                                  Expanded(child: recentlyPaid),
-                                ],
-                              ),
-                            ),
-                          ],
-                        )
-                      : Row(
-                          children: [
-                            Expanded(child: balance),
-                            const SizedBox(width: 12),
-                            Expanded(child: customersWithBalance),
-                            const SizedBox(width: 12),
-                            Expanded(child: recentlyPaid),
-                          ],
-                        ),
-                ),
-              );
-            },
-          ),
-        ),
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: phone
-                ? const EdgeInsets.fromLTRB(12, 8, 12, 4)
-                : const EdgeInsets.fromLTRB(20, 14, 20, 10),
-            child: _customerTools(context, phone),
-          ),
-        ),
-        FutureBuilder<List<Customer>>(
-          future: list,
-          builder: (_, s) => s.hasError
-              ? SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: AppStateView.error(
-                    title: 'Could not load customer accounts',
-                    onAction: () => setState(reload),
-                  ),
-                )
-              : s.hasData
-              ? s.data!.isEmpty
-                    ? SliverFillRemaining(
-                        hasScrollBody: false,
-                        child: Center(
-                          child: Text(
-                            q.text.trim().isEmpty
-                                ? phone
-                                      ? 'No customers yet. Add one to get started.'
-                                      : 'No UTANGAN yet.\nAdd an UTANGAN to start tracking UTANG.'
-                                : 'No matching customers.\nTry another search.',
-                            textAlign: TextAlign.center,
-                          ),
-                        ),
-                      )
-                    : SliverPadding(
-                        padding: phone
-                            ? const EdgeInsets.fromLTRB(12, 0, 12, 16)
-                            : const EdgeInsets.fromLTRB(20, 4, 20, 24),
-                        sliver: SliverList.builder(
-                          itemCount: s.data!.length,
-                          itemBuilder: (_, index) {
-                            final c = s.data![index];
-                            if (phone) {
-                              return CustomerBalanceRow(
-                                customer: c,
-                                onTap: () => openCustomer(c),
-                              );
-                            }
-                            return UtangCustomerCard(
-                              customer: c,
-                              onTap: () => openCustomer(c),
-                            );
-                          },
-                        ),
-                      )
-              : const SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: Center(child: CircularProgressIndicator()),
-                ),
-        ),
+      actions: [
+        if (headerExport && widget.utang.actorRole == 'OWNER')
+          UtangExportCard(compact: true, inHeader: true,
+            service: UtangExportService(widget.utang.db, actorRole: widget.utang.actorRole)),
+        const HelpButton(topic: HelpTopicId.utang),
       ],
     ),
-  );
-
+    body: UtangAccountsLayout(
+      all: allCustomers, customers: list, search: q, phone: phone,
+      onSearch: (_) => setState(reload), onAdd: create,
+      onOpen: openCustomer, onRetry: () => setState(reload),
+      export: !headerExport && widget.utang.actorRole == 'OWNER'
+        ? UtangExportService(widget.utang.db, actorRole: widget.utang.actorRole) : null,
+    ),
+    );
+  });
   Widget _customerTools(BuildContext context, bool phone) {
     final search = AppSearchField(
       controller: q,
@@ -1047,7 +906,11 @@ class _CustomerUtangState extends State<CustomerUtangScreen> {
   Widget build(BuildContext context) => CustomerLayout(builder: _accountPage);
 
   Widget _accountPage(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Customer Account Details')),
+    appBar: AppBar(title: const Text('Customer Account Details'), actions: [
+      if (widget.utang.actorRole == 'OWNER') IconButton(tooltip: 'Export Statement',
+        icon: const Icon(Icons.picture_as_pdf), onPressed: () => openUtangExport(context,
+          UtangExportService(widget.utang.db, actorRole: widget.utang.actorRole), customerId: widget.customerId)),
+    ]),
     body: FutureBuilder<CustomerDetails>(
       future: data,
       builder: (_, s) {
