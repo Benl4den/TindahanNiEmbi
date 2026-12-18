@@ -1,3 +1,5 @@
+import 'package:tindahan_ni_embi/widgets/input_guidance.dart';
+
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -412,7 +414,17 @@ class _EditTindahanProfileScreenState extends State<EditTindahanProfileScreen> {
   Future<void> _save() async {
     if (_saving || _pickingPhoto) return;
     setState(() => _submitted = true);
-    if (SettingsService.validateStoreName(_name.text) != null) return;
+    final problem = SettingsService.validateStoreName(_name.text);
+    if (problem != null) {
+      await guideInput(
+        context,
+        'Check store name',
+        problem,
+        controller: _name,
+        action: 'Edit name',
+      );
+      return;
+    }
     setState(() {
       _saving = true;
       _error = null;
@@ -516,6 +528,7 @@ class _EditTindahanProfileScreenState extends State<EditTindahanProfileScreen> {
                       const SizedBox(height: 15),
                       _fieldLabel('Owner Name'),
                       TextField(
+                        inputFormatters: [GuidedInput.person],
                         key: const ValueKey('profile-owner-name'),
                         controller: _owner,
                         textCapitalization: TextCapitalization.words,
@@ -526,6 +539,7 @@ class _EditTindahanProfileScreenState extends State<EditTindahanProfileScreen> {
                       const SizedBox(height: 17),
                       _fieldLabel('Contact Number'),
                       TextField(
+                        inputFormatters: [GuidedInput.phone],
                         key: const ValueKey('profile-contact-number'),
                         controller: _contact,
                         keyboardType: TextInputType.phone,

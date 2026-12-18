@@ -1,5 +1,7 @@
 import 'package:sqflite/sqflite.dart';
 
+import 'inventory_repository.dart';
+
 typedef DashboardBalances = ({int gcash, int maya, int supplier});
 
 // Match Product Insights: prefer recorded costs, then estimate from the
@@ -128,7 +130,7 @@ class DashboardRepository {
           date.day + 1,
         ).toUtc().toIso8601String();
     final p = (await db.rawQuery(
-      '''SELECT COUNT(*) products,SUM(CASE WHEN current_quantity>0 AND current_quantity<=minimum_stock_level THEN 1 ELSE 0 END) low_stock,SUM(CASE WHEN current_quantity=0 THEN 1 ELSE 0 END) out_stock,COALESCE(SUM(current_quantity*purchase_price_centavos),0) value FROM products WHERE is_archived=0''',
+      '''SELECT COUNT(*) products,SUM(CASE WHEN current_quantity>0 AND current_quantity<=minimum_stock_level THEN 1 ELSE 0 END) low_stock,SUM(CASE WHEN current_quantity=0 THEN 1 ELSE 0 END) out_stock FROM products WHERE is_archived=0''',
     )).single;
     final debt =
         (await db.rawQuery(
@@ -157,7 +159,7 @@ class DashboardRepository {
       outOfStock: (p['out_stock'] as int?) ?? 0,
       outstandingCentavos: debt,
       stockOutToday: out,
-      inventoryValueCentavos: p['value']! as int,
+      inventoryValueCentavos: await InventoryRepository(db).inventoryValueCentavos(),
       supplierPayableCentavos: supplier,
       selectaLowStock: selectaLow,
     );

@@ -1,3 +1,4 @@
+import 'package:tindahan_ni_embi/widgets/input_guidance.dart';
 import 'package:flutter/material.dart';
 
 import '../../../repositories/supplier_contacts_repository.dart';
@@ -43,6 +44,7 @@ class _SupplierContactsScreenState extends State<SupplierContactsScreen> {
                 ),
                 const SizedBox(height: 12),
                 TextField(
+                  inputFormatters: [GuidedInput.phone],
                   controller: contact,
                   keyboardType: TextInputType.phone,
                   decoration: const InputDecoration(
@@ -61,6 +63,13 @@ class _SupplierContactsScreenState extends State<SupplierContactsScreen> {
               onPressed: () async {
                 if (name.text.trim().isEmpty) {
                   update(() => submitted = true);
+                  await guideInput(
+                    d,
+                    'Supplier name required',
+                    'Enter the supplier or company name.',
+                    controller: name,
+                    action: 'Edit name',
+                  );
                   return;
                 }
                 await widget.repository.save(

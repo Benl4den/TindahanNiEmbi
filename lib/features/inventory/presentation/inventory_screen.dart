@@ -1,3 +1,4 @@
+import 'package:tindahan_ni_embi/widgets/input_guidance.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/phone_theme.dart';
@@ -75,6 +76,7 @@ class _CorrectStockDialogState extends State<_CorrectStockDialog> {
   }
 
   Future<void> save() async {
+    if (saving) return;
     setState(() {
       submitted = true;
       error = null;
@@ -83,7 +85,32 @@ class _CorrectStockDialogState extends State<_CorrectStockDialog> {
     if (quantityError != null ||
         reasonError != null ||
         otherReasonError != null) {
+      await guideInput(
+        context,
+        'Check the stock adjustment',
+        quantityError ?? reasonError ?? otherReasonError!,
+        controller: quantityError != null
+            ? quantity
+            : otherReasonError != null
+            ? otherReason
+            : null,
+        action: quantityError != null ? 'Edit quantity' : 'Review reason',
+      );
       return;
+    }
+    if (value != null &&
+        value > 0 &&
+        widget.product.currentQuantity > 0 &&
+        value * 2 >= widget.product.currentQuantity) {
+      final ok = await guideInput(
+        context,
+        'Review large stock adjustment',
+        'This changes at least half of the current stock. ${productQuantityText(widget.product, widget.product.currentQuantity)} will become ${productQuantityText(widget.product, newStock!)}.',
+        controller: quantity,
+        action: 'Edit quantity',
+        suggestion: 'Confirm adjustment',
+      );
+      if (!mounted || !ok || saving) return;
     }
     setState(() {
       saving = true;
@@ -187,7 +214,7 @@ class _CorrectStockDialogState extends State<_CorrectStockDialog> {
           TextField(
             controller: quantity,
             keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            inputFormatters: [GuidedInput.whole],
             onChanged: (_) => setState(() => error = null),
             decoration: InputDecoration(
               labelText: 'Quantity (${widget.product.baseUnitLabel})',
@@ -282,6 +309,8 @@ class _InventoryScreenState extends State<InventoryScreen> {
   late Future<OwnedInventoryHealth> _health;
   final _search = TextEditingController();
   ProductStockStatus? _status;
+  final _toolbarKey = GlobalKey();
+  String? _healthFilter;
   String _sort = 'Name';
   String _ownership = 'All products';
   @override
@@ -384,7 +413,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                 TextField(
                   controller: quantity,
                   keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  inputFormatters: [GuidedInput.whole],
                   decoration: const InputDecoration(
                     labelText: AppStrings.quantity,
                     border: OutlineInputBorder(),
@@ -392,9 +421,11 @@ class _InventoryScreenState extends State<InventoryScreen> {
                 ),
                 const SizedBox(height: 14),
                 TextField(
+                  inputFormatters: [GuidedInput.money],
                   controller: cost,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
                   decoration: const InputDecoration(
                     labelText: AppStrings.unitCost,
                     border: OutlineInputBorder(),
@@ -417,7 +448,30 @@ class _InventoryScreenState extends State<InventoryScreen> {
               child: const Text('Cancel'),
             ),
             FilledButton(
-              onPressed: () => Navigator.pop(context, true),
+              onPressed: () {
+                if ((int.tryParse(quantity.text) ?? 0) <= 0) {
+                  guideInput(
+                    context,
+                    'Check quantity',
+                    'Enter a positive whole number like 1 or 5.',
+                    controller: quantity,
+                    action: 'Edit quantity',
+                  );
+                  return;
+                }
+                if (cost.text.isNotEmpty &&
+                    parseMoneyCentavos(cost.text) == null) {
+                  guideInput(
+                    context,
+                    'Check unit cost',
+                    'Enter a peso amount like 12.50 or leave the optional cost blank.',
+                    controller: cost,
+                    action: 'Edit cost',
+                  );
+                  return;
+                }
+                Navigator.pop(context, true);
+              },
               child: const Text(AppStrings.confirm),
             ),
           ],
@@ -427,16 +481,23 @@ class _InventoryScreenState extends State<InventoryScreen> {
     if (saved != true) return;
     final amount = int.tryParse(quantity.text) ?? 0;
     try {
-      final enteredCost = double.tryParse(cost.text.trim());
-      if (cost.text.trim().isNotEmpty && enteredCost == null) {
-        throw const InvalidInventoryOperation('Invalid unit cost.');
+      final rawCost = cost.text.trim();
+      if (rawCost.isNotEmpty &&
+          !RegExp(r'^(?:[0-9]{1,12}(?:\.[0-9]{0,2})?|\.[0-9]{1,2})$')
+              .hasMatch(rawCost)) {
+        throw const InvalidInventoryOperation('Enter a unit cost like 12.50.');
       }
+      final parts = rawCost.split('.');
+      final centavos = rawCost.isEmpty
+          ? null
+          : int.parse('0${parts.first}') * 100 +
+                (parts.length == 1
+                    ? 0
+                    : int.parse(parts.last.padRight(2, '0')));
       await widget.repository.stockIn(
         productId: productId,
         quantity: amount,
-        unitCostCentavos: enteredCost == null
-            ? null
-            : (enteredCost * 100).round(),
+        unitCostCentavos: centavos,
         notes: notes.text,
       );
       if (mounted) {
@@ -479,7 +540,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
         const SizedBox(width: 8),
       ],
     ),
-    body: _inventoryBody(),
+    body: SafeArea(child: _inventoryBody()),
   );
 
   Widget _inventoryBody() => FutureBuilder<List<Product>>(
@@ -497,107 +558,157 @@ class _InventoryScreenState extends State<InventoryScreen> {
         return const Center(child: CircularProgressIndicator());
       }
       final visible = _filterAndSort(products.data!);
-      return ListView(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-        children: [
-          FutureBuilder<OwnedInventoryHealth>(
-            future: _health,
-            builder: (_, healthSnapshot) {
-              if (healthSnapshot.hasError) {
+      return FutureBuilder<OwnedInventoryHealth>(
+        future: _health,
+        builder: (_, healthSnapshot) {
+          if (healthSnapshot.hasError) {
+            return const Text('Could not load inventory status. Try again.');
+          }
+          if (!healthSnapshot.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final health = healthSnapshot.data!;
+          return FutureBuilder<OwnedInventorySummary>(
+            future: _summary,
+            builder: (_, summarySnapshot) {
+              if (summarySnapshot.hasError) {
                 return const Text(
-                  'Could not load inventory status. Try again.',
+                  'Inventory values are temporarily unavailable.',
                 );
               }
-              if (!healthSnapshot.hasData) {
+              if (!summarySnapshot.hasData) {
                 return const Center(child: CircularProgressIndicator());
               }
-              final health = healthSnapshot.data!;
-              return FutureBuilder<OwnedInventorySummary>(
-                future: _summary,
-                builder: (_, summarySnapshot) {
-                  if (summarySnapshot.hasError) {
+              return FutureBuilder<Map<int, OwnedInventoryProductValue>>(
+                future: _productValues,
+                builder: (_, values) {
+                  if (values.hasError) {
                     return const Text(
-                      'Inventory values are temporarily unavailable.',
+                      'Could not load product values. Try again.',
                     );
                   }
-                  if (!summarySnapshot.hasData) {
+                  if (!values.hasData) {
                     return const Center(child: CircularProgressIndicator());
                   }
-                  return FutureBuilder<Map<int, OwnedInventoryProductValue>>(
-                    future: _productValues,
-                    builder: (_, values) {
-                      if (values.hasError) {
-                        return const Text(
-                          'Could not load product values. Try again.',
-                        );
-                      }
-                      if (!values.hasData) {
-                        return const Center(child: CircularProgressIndicator());
-                      }
-                      final productValues = values.data!;
-                      final filtered = visible.where((product) {
-                        final owned = health.productIds.contains(product.id);
-                        return _ownership == 'All products' ||
-                            (_ownership == 'Owned products' && owned) ||
-                            (_ownership == 'Consigned products' && !owned);
-                      }).toList();
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          _summaryCards(summarySnapshot.data!),
-                          const SizedBox(height: 12),
-                          _inventoryHealth(health),
-                          const SizedBox(height: 16),
-                          _inventoryToolbar(),
-                          const SizedBox(height: 12),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            crossAxisAlignment: WrapCrossAlignment.center,
+                  final productValues = values.data!;
+                  final pool = visible.where((product) {
+                    final owned = health.productIds.contains(product.id);
+                    return _ownership == 'All products' ||
+                        (_ownership == 'Owned products' && owned) ||
+                        (_ownership == 'Consigned products' && !owned);
+                  }).toList();
+                  final filtered = pool
+                      .where(
+                        (p) => switch (_healthFilter) {
+                          'Active' => p.currentQuantity > 0,
+                          'No Recent Sales' => health.inactiveIds.contains(
+                            p.id,
+                          ),
+                          _ => _status == null || p.stockStatus == _status,
+                        },
+                      )
+                      .toList();
+                  int count(ProductStockStatus status) =>
+                      pool.where((p) => p.stockStatus == status).length;
+                  final phone = PhoneTheme.isPhone(context);
+                  final pad = phone ? 12.0 : 16.0;
+                  final toolbar = ColoredBox(
+                    key: _toolbarKey,
+                    color: Theme.of(context).scaffoldBackgroundColor,
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: pad,
+                        vertical: 6,
+                      ),
+                      child: _inventoryToolbar(),
+                    ),
+                  );
+                  return CustomScrollView(
+                    slivers: [
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: EdgeInsets.fromLTRB(pad, 8, pad, 4),
+                          child: Column(
                             children: [
-                              _filterChip('All', null),
-                              _filterChip(
-                                'Low Stock',
-                                ProductStockStatus.lowStock,
+                              if (phone)
+                                ExpansionTile(
+                                  tilePadding: EdgeInsets.zero,
+                                  title: const Text('Owned Inventory Summary'),
+                                  children: [
+                                    _summaryCards(summarySnapshot.data!),
+                                  ],
+                                )
+                              else
+                                _summaryCards(summarySnapshot.data!),
+                              _inventoryHealth(health),
+                            ],
+                          ),
+                        ),
+                      ),
+                      if (MediaQuery.sizeOf(context).height -
+                                  MediaQuery.viewInsetsOf(context).bottom >
+                              460 &&
+                          MediaQuery.textScalerOf(context).scale(14) <= 20)
+                        PinnedHeaderSliver(child: toolbar)
+                      else
+                        SliverToBoxAdapter(child: toolbar),
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: EdgeInsets.fromLTRB(pad, 0, pad, 24),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Wrap(
+                                spacing: 6,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  _filterChip('All (${pool.length})', null),
+                                  _filterChip(
+                                    'Low Stock (${count(ProductStockStatus.lowStock)})',
+                                    ProductStockStatus.lowStock,
+                                  ),
+                                  _filterChip(
+                                    'Out of Stock (${count(ProductStockStatus.outOfStock)})',
+                                    ProductStockStatus.outOfStock,
+                                  ),
+                                  if (_healthFilter != null)
+                                    InputChip(
+                                      label: Text(
+                                        '$_healthFilter (${filtered.length})',
+                                      ),
+                                      onDeleted: () =>
+                                          setState(() => _healthFilter = null),
+                                    ),
+                                ],
                               ),
-                              _filterChip(
-                                'Out of Stock',
-                                ProductStockStatus.outOfStock,
-                              ),
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                ),
-                                child: Text(
-                                  '${filtered.length} ${filtered.length == 1 ? 'product' : 'products'}',
-                                  style: Theme.of(context).textTheme.bodyMedium,
-                                ),
+                              const SizedBox(height: 6),
+                              _productList(
+                                filtered,
+                                productValues,
+                                health.productIds,
                               ),
                             ],
                           ),
-                          const SizedBox(height: 16),
-                          _productList(
-                            filtered,
-                            productValues,
-                            health.productIds,
-                          ),
-                        ],
-                      );
-                    },
+                        ),
+                      ),
+                    ],
                   );
                 },
               );
             },
-          ),
-        ],
+          );
+        },
       );
     },
   );
 
   Widget _filterChip(String label, ProductStockStatus? value) => ChoiceChip(
     label: Text(label),
-    selected: _status == value,
-    onSelected: (_) => setState(() => _status = value),
+    selected: _healthFilter == null && _status == value,
+    onSelected: (_) => setState(() {
+      _healthFilter = null;
+      _status = value;
+    }),
   );
 
   Widget _inventoryToolbar() {
@@ -607,11 +718,14 @@ class _InventoryScreenState extends State<InventoryScreen> {
       decoration: const InputDecoration(
         prefixIcon: Icon(Icons.search),
         labelText: 'Search inventory',
-        hintText: 'Search inventory by product name',
+        hintText: 'Product name',
       ),
     );
     final filter = PopupMenuButton<String>(
-      onSelected: (value) => setState(() => _ownership = value),
+      onSelected: (value) => setState(() {
+        _healthFilter = null;
+        _ownership = value;
+      }),
       itemBuilder: (_) => const [
         PopupMenuItem(value: 'All products', child: Text('All products')),
         PopupMenuItem(value: 'Owned products', child: Text('Owned products')),
@@ -640,14 +754,15 @@ class _InventoryScreenState extends State<InventoryScreen> {
     );
     return LayoutBuilder(
       builder: (_, box) {
-        if (box.maxWidth >= 760) {
+        if (box.maxWidth >=
+            580 * MediaQuery.textScalerOf(context).scale(14) / 14) {
           return Row(
             children: [
               Expanded(child: search),
               const SizedBox(width: 12),
-              filter,
+              Flexible(child: filter),
               const SizedBox(width: 12),
-              sort,
+              Flexible(child: sort),
             ],
           );
         }
@@ -674,7 +789,9 @@ class _InventoryScreenState extends State<InventoryScreen> {
       children: [
         Icon(icon, size: 20),
         const SizedBox(width: 8),
-        Text(label, style: Theme.of(context).textTheme.labelLarge),
+        Flexible(
+          child: Text(label, style: Theme.of(context).textTheme.labelLarge),
+        ),
         const SizedBox(width: 6),
         const Icon(Icons.keyboard_arrow_down, size: 18),
       ],
@@ -684,11 +801,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
   List<Product> _filterAndSort(List<Product> source) {
     final query = _search.text.trim().toLowerCase();
     final products = source
-        .where(
-          (p) =>
-              (_status == null || p.stockStatus == _status) &&
-              (query.isEmpty || p.name.toLowerCase().contains(query)),
-        )
+        .where((p) => (query.isEmpty || p.name.toLowerCase().contains(query)))
         .toList();
     products.sort(
       (a, b) => switch (_sort) {
@@ -701,259 +814,177 @@ class _InventoryScreenState extends State<InventoryScreen> {
     return products;
   }
 
-  Widget _summaryCards(OwnedInventorySummary s) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.primaryContainer
-            .withValues(alpha: .3),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _tiles(List<Widget> tiles, double minimum) => LayoutBuilder(
+    builder: (_, box) {
+      final unit = minimum * MediaQuery.textScalerOf(context).scale(14) / 14;
+      final columns = box.maxWidth >= 4 * unit + 24
+          ? 4
+          : box.maxWidth >= 2 * unit + 8
+          ? 2
+          : 1;
+      return Wrap(
+        spacing: 8,
+        runSpacing: 8,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Owned Inventory Summary',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-              ),
-              const SizedBox(width: 6),
-              const Tooltip(
-                message: 'Supplier-owned consignment stock is not included.',
-                child: Icon(Icons.info_outline, size: 19),
-              ),
-            ],
-          ),
-          const Text('Consignment stock excluded'),
-          const SizedBox(height: 12),
-          LayoutBuilder(
-            builder: (_, box) {
-              final columns = box.maxWidth >= 900
-                  ? 3
-                  : box.maxWidth >= 560
-                  ? 2
-                  : 1;
-              final width = (box.maxWidth - (columns - 1) * 12) / columns;
-              return Wrap(
-                spacing: 12,
-                runSpacing: 12,
-                children: [
-                  _summaryMetric(
-                    'Current Inventory Cost',
-                    standardMoney(s.inventoryCostCentavos),
-                    'How much your current owned stock costs you.',
-                    Icons.inventory_2_outlined,
-                    width,
-                    const Color(0xFF64CF9D),
-                  ),
-                  _summaryMetric(
-                    'Potential Sales Value',
-                    standardMoney(s.potentialSalesValueCentavos),
-                    'How much you could receive if all current stock is sold at current selling prices.',
-                    Icons.sell_outlined,
-                    width,
-                    const Color(0xFF79B7F4),
-                  ),
-                  _summaryMetric(
-                    'Potential Gross Profit',
-                    standardMoney(s.potentialGrossProfitCentavos),
-                    'Potential Sales Value minus Inventory Cost.',
-                    Icons.trending_up,
-                    width,
-                    const Color(0xFFFFB45C),
-                  ),
-                ],
-              );
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _summaryMetric(
-    String title,
-    String value,
-    String help,
-    IconData icon,
-    double width,
-    Color accent,
-  ) => SizedBox(
-    width: width,
-    child: Builder(
-      builder: (context) {
-        return Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: Theme.of(context).colorScheme.outlineVariant,
+          for (final tile in tiles)
+            SizedBox(
+              width: (box.maxWidth - 8 * (columns - 1)) / columns,
+              child: tile,
             ),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              CircleAvatar(
-                backgroundColor: accent.withValues(alpha: .16),
-                foregroundColor: accent,
-                child: Icon(icon),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            title,
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                        ),
-                        Tooltip(
-                          message: help,
-                          child: const Icon(Icons.info_outline, size: 18),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      value,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.headlineSmall
-                          ?.copyWith(
-                            color: accent,
-                            fontWeight: FontWeight.w700,
-                          ),
-                    ),
-                    const SizedBox(height: 5),
-                    Text(help, style: Theme.of(context).textTheme.bodySmall),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    ),
+        ],
+      );
+    },
   );
 
-  Widget _inventoryHealth(OwnedInventoryHealth health) => Container(
-    width: double.infinity,
-    padding: const EdgeInsets.all(14),
-    decoration: BoxDecoration(
-      color: Theme.of(context).colorScheme.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(16),
-      border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Wrap(
-          spacing: 8,
-          runSpacing: 4,
-          crossAxisAlignment: WrapCrossAlignment.center,
+  Widget _summaryCards(OwnedInventorySummary s) {
+    final theme = Theme.of(context);
+    final sales = s.potentialSalesValueCentavos;
+    final profit = s.potentialGrossProfitCentavos;
+    Widget metric(
+      String title,
+      String value,
+      String help,
+      MaterialColor color,
+    ) => Material(
+      color: color.withValues(alpha: .08),
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 6, 8, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Icon(Icons.bar_chart, color: Color(0xFF65D7A6)),
+            Row(
+              children: [
+                Expanded(child: Text(title, style: theme.textTheme.labelLarge)),
+                Tooltip(
+                  message: help,
+                  triggerMode: TooltipTriggerMode.tap,
+                  child: const Padding(
+                    padding: EdgeInsets.all(6),
+                    child: Icon(Icons.info_outline, size: 18),
+                  ),
+                ),
+              ],
+            ),
             Text(
-              'Inventory Health',
-              style: Theme.of(context).textTheme.titleMedium,
+              value,
+              style: theme.textTheme.titleLarge?.copyWith(
+                color: theme.brightness == Brightness.dark
+                    ? color.shade200
+                    : color.shade900,
+                fontWeight: FontWeight.bold,
+              ),
             ),
           ],
         ),
-        const Text('A quick view of your inventory status.'),
-        const SizedBox(height: 10),
-        LayoutBuilder(
-          builder: (_, box) {
-            final columns = box.maxWidth >= 850 ? 4 : 2;
-            final width = (box.maxWidth - (columns - 1) * 8) / columns;
-            return Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                _healthTile(
-                  'Active Products',
-                  health.activeProducts,
-                  Icons.inventory_2_outlined,
-                  const Color(0xFF65D7A6),
-                  width,
-                ),
-                _healthTile(
-                  'Low Stock',
-                  health.lowStock,
-                  Icons.warning_amber_rounded,
-                  const Color(0xFFFFCE56),
-                  width,
-                ),
-                _healthTile(
-                  'Out of Stock',
-                  health.outOfStock,
-                  Icons.cancel_outlined,
-                  const Color(0xFFFF7777),
-                  width,
-                ),
-                _healthTile(
-                  'No Recent Sales',
-                  health.noRecentSales,
-                  Icons.access_time,
-                  const Color(0xFFCA9AF1),
-                  width,
-                ),
-              ],
-            );
-          },
-        ),
-      ],
-    ),
-  );
-
-  Widget _healthTile(
-    String label,
-    int count,
-    IconData icon,
-    Color color,
-    double width,
-  ) => Container(
-    width: width,
-    padding: const EdgeInsets.all(12),
-    decoration: BoxDecoration(
-      color: Theme.of(context).colorScheme.surfaceContainer,
-      borderRadius: BorderRadius.circular(12),
-      border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
-    ),
-    child: Row(
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(icon, color: color),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+        if (!PhoneTheme.isPhone(context))
+          Text('Owned Inventory Summary', style: theme.textTheme.titleMedium),
+        const Text('Consignment stock excluded'),
+        const SizedBox(height: 6),
+        _tiles([
+          metric(
+            'Inventory Cost',
+            standardMoney(s.inventoryCostCentavos),
+            'Owned stock at current purchase costs.',
+            Colors.orange,
+          ),
+          metric(
+            'Potential Sales',
+            standardMoney(sales),
+            'Estimated sales at default selling prices.',
+            Colors.blue,
+          ),
+          metric(
+            'Gross Profit',
+            standardMoney(profit),
+            'Potential sales less stock cost, before expenses.',
+            profit < 0 ? Colors.red : Colors.green,
+          ),
+          metric(
+            'Profit Margin',
+            sales > 0 ? '${(100 * profit / sales).toStringAsFixed(2)}%' : '—',
+            'Estimated gross profit divided by potential sales. Requires positive sales.',
+            Colors.purple,
+          ),
+        ], 158),
+      ],
+    );
+  }
+
+  Widget _inventoryHealth(OwnedInventoryHealth health) {
+    final theme = Theme.of(context);
+    Widget tile(
+      String label,
+      int count,
+      MaterialColor color, [
+      ProductStockStatus? status,
+    ]) => Material(
+      color: color.withValues(alpha: .09),
+      borderRadius: BorderRadius.circular(10),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: () => setState(() {
+          _search.clear();
+          _ownership = 'Owned products';
+          _status = status;
+          _healthFilter = status == null ? label : null;
+        }),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          child: Row(
             children: [
-              Text('$count', style: Theme.of(context).textTheme.titleLarge),
               Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.bodySmall,
+                '$count',
+                style: theme.textTheme.titleLarge?.copyWith(
+                  color: theme.brightness == Brightness.dark
+                      ? color.shade200
+                      : color.shade900,
+                ),
               ),
+              const SizedBox(width: 8),
+              Expanded(child: Text(label, style: theme.textTheme.labelMedium)),
             ],
           ),
         ),
-        if (label == 'No Recent Sales')
-          const Tooltip(
-            message: 'Owned products with stock and no posted sales in the last 30 days.',
-            child: Icon(Icons.info_outline, size: 17),
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 8),
+        Text(
+          'Inventory Health · Owned stock',
+          style: theme.textTheme.titleMedium,
+        ),
+        const SizedBox(height: 6),
+        _tiles([
+          tile('Active', health.activeProducts, Colors.green),
+          tile(
+            'Low Stock',
+            health.lowStock,
+            Colors.orange,
+            ProductStockStatus.lowStock,
           ),
+          tile(
+            'Out of Stock',
+            health.outOfStock,
+            Colors.red,
+            ProductStockStatus.outOfStock,
+          ),
+          Tooltip(
+            message: 'In stock with no sales in the last 30 days',
+            child: tile('No Recent Sales', health.noRecentSales, Colors.purple),
+          ),
+        ], 132),
       ],
-    ),
-  );
+    );
+  }
 
   String _movementQuantity(InventoryMovement movement, int quantity) =>
       baseQuantityText(
@@ -991,7 +1022,10 @@ class _InventoryScreenState extends State<InventoryScreen> {
                 ),
               ),
               child: LayoutBuilder(
-                builder: (_, box) => PhoneTheme.isPhone(context)
+                builder: (_, box) =>
+                    PhoneTheme.isPhone(context) ||
+                        box.maxWidth < 480 ||
+                        MediaQuery.textScalerOf(context).scale(14) > 18
                     ? _phoneInventory(
                         product: p,
                         value: value,
@@ -1000,7 +1034,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                         out: out,
                         low: low,
                       )
-                    : box.maxWidth >= 850
+                    : box.maxWidth >= 1050
                     ? _wideProductRow(
                         p,
                         value,
@@ -1033,7 +1067,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
     padding: const EdgeInsets.all(14),
     child: Row(
       children: [
-        Expanded(flex: 4, child: _productIdentity(product, owned)),
+        Expanded(flex: 4, child: _productIdentity(product, owned, value)),
         const VerticalDivider(width: 24),
         if (value == null)
           const Expanded(
@@ -1110,7 +1144,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
         children: [
           Row(
             children: [
-              Expanded(child: _productIdentity(product, owned)),
+              Expanded(child: _productIdentity(product, owned, value)),
               _productMenu(product, owned: owned),
             ],
           ),
@@ -1173,11 +1207,12 @@ class _InventoryScreenState extends State<InventoryScreen> {
       children: [
         Row(
           children: [
-            Expanded(child: _productIdentity(product, owned)),
+            Expanded(child: _productIdentity(product, owned, value)),
+            SizedBox(width: 130, child: _stockCell(product, status, out, low)),
             _productMenu(product, owned: owned),
           ],
         ),
-        const SizedBox(height: 14),
+        const Divider(height: 18),
         if (value == null)
           const Align(
             alignment: Alignment.centerLeft,
@@ -1201,21 +1236,20 @@ class _InventoryScreenState extends State<InventoryScreen> {
               ),
             ],
           ),
-        const SizedBox(height: 14),
-        Align(
-          alignment: Alignment.centerRight,
-          child: SizedBox(
-            width: 180,
-            child: _stockCell(product, status, out, low),
-          ),
-        ),
       ],
     ),
   );
 
-  Widget _productIdentity(Product product, bool owned) {
+  Widget _productIdentity(
+    Product product,
+    bool owned,
+    OwnedInventoryProductValue? value,
+  ) {
     final packageSize = product.defaultPurchaseBaseQuantity ?? 1;
-    final costPerUnit = (product.purchasePriceCentavos / packageSize).round();
+    final costPerUnit =
+        (product.purchasePriceCentavos * (value?.saleSize ?? 1) / packageSize)
+            .round();
+    final unit = value?.saleUnit ?? product.baseUnitLabel;
     return Row(
       children: [
         Semantics(
@@ -1241,11 +1275,22 @@ class _InventoryScreenState extends State<InventoryScreen> {
               Text(
                 !owned
                     ? 'Supplier-owned inventory'
-                    : 'Cost: ${standardMoney(costPerUnit)} / ${product.baseUnitLabel}',
+                    : 'Cost: ${standardMoney(costPerUnit)} / $unit',
               ),
               Text(
-                'Sell: ${standardMoney(product.sellingPriceCentavos)} / ${product.baseUnitLabel}',
+                owned
+                    ? 'Sell ${standardMoney(product.sellingPriceCentavos)} / $unit'
+                    : 'Default selling price ${standardMoney(product.sellingPriceCentavos)}',
               ),
+              if (owned)
+                Text(
+                  'Profit ${standardMoney(product.sellingPriceCentavos - costPerUnit)} / $unit',
+                  style: TextStyle(
+                    color: product.sellingPriceCentavos < costPerUnit
+                        ? Theme.of(context).colorScheme.error
+                        : Theme.of(context).colorScheme.primary,
+                  ),
+                ),
             ],
           ),
         ),

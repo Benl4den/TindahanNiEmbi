@@ -1,3 +1,4 @@
+import 'package:tindahan_ni_embi/widgets/input_guidance.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/phone_theme.dart';
@@ -320,12 +321,22 @@ class _ConsignmentScreenState extends State<ConsignmentScreen> {
                       (f) => Padding(
                         padding: const EdgeInsets.only(top: 12),
                         child: TextField(
+                          inputFormatters: [
+                            if (f.$1 != notes)
+                              f.$1 == boxes
+                                  ? GuidedInput.whole
+                                  : GuidedInput.money,
+                          ],
                           controller: f.$1,
                           readOnly: f.$1 == units,
                           onChanged: (_) => set(() {}),
                           keyboardType: f.$1 == notes
                               ? TextInputType.text
-                              : TextInputType.number,
+                              : f.$1 == boxes
+                              ? TextInputType.number
+                              : const TextInputType.numberWithOptions(
+                                  decimal: true,
+                                ),
                           decoration: InputDecoration(
                             labelText: f.$2,
                             errorText: !submitted || f.$1 == notes
@@ -683,7 +694,7 @@ class _ConsignmentScreenState extends State<ConsignmentScreen> {
                 const SizedBox(height: 12),
                 TextField(
                   controller: quantity,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  inputFormatters: [GuidedInput.whole],
                   keyboardType: TextInputType.number,
                   decoration: const InputDecoration(
                     labelText: 'Units to return',
@@ -707,7 +718,25 @@ class _ConsignmentScreenState extends State<ConsignmentScreen> {
               child: const Text('Cancel'),
             ),
             FilledButton(
-              onPressed: () => Navigator.pop(context, true),
+              onPressed: () {
+                final available =
+                    batches.firstWhere((b) => b['id'] == batchId)['available']!
+                        as int;
+                final entered = int.tryParse(quantity.text) ?? 0;
+                if (entered > available) {
+                  guideStock(context, quantity, available, 1, 'units', false);
+                } else if (entered <= 0) {
+                  guideInput(
+                    context,
+                    'Check return quantity',
+                    'Enter a whole number from 1 to $available.',
+                    controller: quantity,
+                    action: 'Edit quantity',
+                  );
+                } else {
+                  Navigator.pop(context, true);
+                }
+              },
               style: FilledButton.styleFrom(backgroundColor: Colors.red),
               child: const Text('Confirm Return'),
             ),
@@ -1452,7 +1481,7 @@ class _ConsignmentScreenState extends State<ConsignmentScreen> {
                                       'Received: ${_quantity(x['received']! as int, x['base_unit_label'] as String?)}  •  Sold: ${_quantity(x['sold']! as int, x['base_unit_label'] as String?)}',
                                     ),
                                     Text(
-                                      'Selling: ${money(x['selling_price_centavos']! as int)}  •  Amount owed: ${money(x['payable_centavos']! as int)}',
+                                      'Selling: ${money(x['selling_price_centavos']! as int)}  •  Cost of sold stock: ${money(x['payable_centavos']! as int)}',
                                     ),
                                   ],
                                 ),

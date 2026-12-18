@@ -1,3 +1,4 @@
+import 'package:tindahan_ni_embi/widgets/input_guidance.dart';
 import 'package:tindahan_ni_embi/core/theme/phone_theme.dart';
 import 'package:flutter/material.dart';
 
@@ -39,7 +40,7 @@ class _CategoryFormScreenState extends State<CategoryFormScreen> {
   }
 
   Future<void> _save() async {
-    if (!_formKey.currentState!.validate() || _saving) return;
+    if (_saving || !await guideForm(_formKey.currentState!) || !mounted) return;
     setState(() => _saving = true);
     try {
       final category = widget.category;
@@ -102,11 +103,15 @@ class _CategoryFormScreenState extends State<CategoryFormScreen> {
                       controller: _nameController,
                       autofocus: true,
                       textCapitalization: TextCapitalization.words,
-                      style: TextStyle(fontSize: PhoneTheme.isPhone(context) ? 14 : 22),
+                      style: TextStyle(
+                        fontSize: PhoneTheme.isPhone(context) ? 14 : 22,
+                      ),
                       decoration: InputDecoration(
                         labelText: AppStrings.categoryName,
                         border: const OutlineInputBorder(),
-                        contentPadding: PhoneTheme.isPhone(context) ? null : const EdgeInsets.all(20),
+                        contentPadding: PhoneTheme.isPhone(context)
+                            ? null
+                            : const EdgeInsets.all(20),
                       ),
                       validator: (value) =>
                           value == null || value.trim().isEmpty

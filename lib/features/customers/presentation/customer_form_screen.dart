@@ -1,11 +1,15 @@
+import 'package:tindahan_ni_embi/widgets/input_guidance.dart';
 import 'package:tindahan_ni_embi/core/theme/tablet_theme.dart';
+
 import '../../../core/layout/tablet_layout.dart';
+
 import 'package:flutter/material.dart';
 
 import '../../../widgets/app_back_navigation.dart';
 
 import '../../../core/constants/app_strings.dart';
 import '../../../models/customer.dart';
+import '../../../core/formatters/input_rules.dart';
 import 'customer_layout.dart';
 import '../../../repositories/customer_repository.dart';
 
@@ -49,7 +53,8 @@ class _CustomerFormScreenState extends State<CustomerFormScreen> {
   }
 
   Future<void> _save() async {
-    if (!_key.currentState!.validate() || _saving) return;
+    if (_saving || !await guideForm(_key.currentState!) || !mounted || _saving)
+      return;
     setState(() => _saving = true);
     final d = CustomerDraft(
       fullName: _c[0].text,
@@ -61,6 +66,23 @@ class _CustomerFormScreenState extends State<CustomerFormScreen> {
     try {
       final x = widget.customer;
       if (x == null) {
+        final matches = await widget.repository.searchActive(d.fullName.trim());
+        if (!mounted) return;
+        if (matches.any(
+          (item) =>
+              item.fullName.toLowerCase() == d.fullName.trim().toLowerCase(),
+        )) {
+          if (!await guideInput(
+                context,
+                'Possible duplicate customer',
+                'A customer with this name already exists. Check the name or create a separate account if this is a different person.',
+                controller: _c[0],
+                action: 'Edit name',
+                suggestion: 'Create separately',
+              ) ||
+              !mounted)
+            return;
+        }
         await widget.repository.create(d);
       } else {
         await widget.repository.update(x.id, d);
@@ -210,20 +232,32 @@ class _CustomerFormScreenState extends State<CustomerFormScreen> {
     return Padding(
       padding: EdgeInsets.only(bottom: small ? 12 : 16),
       child: TextFormField(
+        inputFormatters: [
+          if (phone) GuidedInput.phone else if (i == 0) GuidedInput.person,
+        ],
         controller: _c[i],
         maxLines: lines,
         keyboardType: phone ? TextInputType.phone : TextInputType.text,
         style: TextStyle(fontSize: small ? 14 : 20),
         decoration: InputDecoration(
           labelText: label,
+          hintText: phone
+              ? '09171234567'
+              : required
+              ? 'Juan Dela Cruz'
+              : null,
+          errorMaxLines: 5,
           border: const OutlineInputBorder(),
           contentPadding: EdgeInsets.all(small ? 12 : 20),
         ),
-        validator: required
-            ? (v) => v == null || v.trim().isEmpty
-                  ? AppStrings.requiredCategoryName
-                  : null
-            : null,
+        autovalidateMode: AutovalidateMode.onUserInteraction,
+        validator: (value) {
+          if (phone && value != widget.customer?.mobileNumber)
+            return mobileIssue(value);
+          if (required && value != widget.customer?.fullName)
+            return customerNameIssue(value);
+          return null;
+        },
       ),
     );
   }

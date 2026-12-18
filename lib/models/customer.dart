@@ -75,6 +75,7 @@ class CustomerLedgerEntry {
     this.itemCount,
     this.firstProductName,
     this.isExistingBalance = false,
+    this.originalDebtDate,
     this.utangNote,
     this.paymentMethod,
     this.paymentReference,
@@ -88,6 +89,7 @@ class CustomerLedgerEntry {
   final int? utangTransactionId, paymentId, itemCount;
   final String? firstProductName;
   final bool isExistingBalance;
+  final DateTime? originalDebtDate;
   final String? utangNote;
   final String? paymentMethod, paymentReference, paymentStatus;
   factory CustomerLedgerEntry.fromMap(Map<String, Object?> map) =>
@@ -102,6 +104,7 @@ class CustomerLedgerEntry {
         itemCount: map['item_count'] as int?,
         firstProductName: map['first_product_name'] as String?,
         isExistingBalance: map['is_existing_balance'] == 1,
+        originalDebtDate: DateTime.tryParse(map['original_debt_date'] as String? ?? ''),
         utangNote: map['utang_note'] as String?,
         paymentMethod: map['payment_method'] as String?,
         paymentReference: map['payment_reference'] as String?,

@@ -22,7 +22,17 @@ String _affected(int count, String description) =>
 class DataIntegrityService {
   const DataIntegrityService(this.db);
   final Database db;
+  // Keep check metadata outside the store database.
+  static final _completed = Expando<DateTime>();
+  DateTime? get lastChecked => _completed[db];
+
   Future<IntegrityResult> check() async {
+    final result = await db.transaction(_scan, exclusive: false);
+    _completed[db] = DateTime.now();
+    return result;
+  }
+
+  Future<IntegrityResult> _scan(DatabaseExecutor db) async {
     final database = <String>[],
         inventory = <String>[],
         utangIssues = <String>[],
@@ -36,6 +46,9 @@ class DataIntegrityService {
     final supplierIssues = <String>[];
     final brandIssues = <String>[];
     const requiredTables = [
+      'customers',
+      'consignor_remittances',
+      'consignment_allocation_reversals',
       'products',
       'inventory_movements',
       'cash_sales',
@@ -73,20 +86,30 @@ class DataIntegrityService {
     )).map((x) => x['name']).toSet();
     final missing = requiredTables.where((x) => !tables.contains(x)).toList();
     if (missing.isNotEmpty) {
-      database.add('Some required store records are missing.');
+      database.add(
+        'Some required store records are missing — ${missing.join(', ')}. Remaining checks skipped.',
+      );
+      return IntegrityResult([IntegritySection('Database', database)]);
+    }
+    final structure = await db.rawQuery('PRAGMA integrity_check');
+    if (structure.length != 1 || structure.single.values.first != 'ok') {
+      database.add(
+        'SQLite reported a storage problem. Remaining checks skipped.',
+      );
+      return IntegrityResult([IntegritySection('Database', database)]);
     }
     final fk = await db.rawQuery('PRAGMA foreign_key_check');
     if (fk.isNotEmpty) {
       database.add(_affected(fk.length, 'Broken links between store records'));
     }
     final stock = await db.rawQuery(
-      '''SELECT p.name FROM products p WHERE p.current_quantity<>COALESCE((SELECT SUM(quantity_change) FROM inventory_movements m WHERE m.product_id=p.id),0)''',
+      '''SELECT p.id, p.name FROM products p WHERE p.current_quantity<>COALESCE((SELECT SUM(quantity_change) FROM inventory_movements m WHERE m.product_id=p.id),0)''',
     );
     if (stock.isNotEmpty) {
       inventory.add(
         _affected(
           stock.length,
-          'Products whose stock totals do not match their history',
+          'Products whose stock totals do not match their history — ${stock.take(5).map((r) => r['name']).join(', ')}',
         ),
       );
     }
@@ -102,13 +125,73 @@ class DataIntegrityService {
       );
     }
     final utang = await db.rawQuery(
-      '''SELECT u.id FROM utang_transactions u WHERE u.total_centavos<>COALESCE((SELECT SUM(line_total_centavos) FROM utang_transaction_items i WHERE i.utang_transaction_id=u.id),0)''',
+      '''SELECT u.id FROM utang_transactions u WHERE COALESCE(u.is_existing_balance,0)=0 AND u.total_centavos<>COALESCE((SELECT SUM(line_total_centavos) FROM utang_transaction_items i WHERE i.utang_transaction_id=u.id),0)''',
     );
     if (utang.isNotEmpty) {
       transactions.add(
         _affected(
           utang.length,
           'UTANG sales whose totals do not match their items',
+        ),
+      );
+    }
+    // Check the signed amounts and owners independently for every source.
+    // Existing balances have a customer ledger entry but no product lines.
+    for (final (table, link, kind, amount, sign) in const [
+      (
+        'utang_transactions',
+        'utang_transaction_id',
+        'UTANG',
+        'total_centavos',
+        1,
+      ),
+      ('utang_payments', 'payment_id', 'PAYMENT', 'amount_centavos', -1),
+    ]) {
+      final invalid = await db.rawQuery('''SELECT t.id
+        FROM $table t LEFT JOIN customer_ledger_entries l ON l.$link=t.id
+        GROUP BY t.id HAVING
+          COUNT(l.id) <> CASE WHEN t.status='REVERSED' THEN 2 ELSE 1 END
+          OR SUM(CASE WHEN l.customer_id=t.customer_id AND l.entry_type='$kind'
+             AND l.amount_change_centavos=$sign*t.$amount THEN 1 ELSE 0 END)<>1
+          OR SUM(CASE WHEN l.customer_id=t.customer_id AND l.entry_type='${kind}_REVERSAL'
+             AND l.amount_change_centavos=-($sign*t.$amount) THEN 1 ELSE 0 END)
+             <> CASE WHEN t.status='REVERSED' THEN 1 ELSE 0 END''');
+      if (invalid.isNotEmpty) {
+        utangIssues.add(
+          _affected(
+            invalid.length,
+            '$kind entries differ from the customer ledger — IDs ${invalid.take(5).map((r) => r['id']).join(', ')}',
+          ),
+        );
+      }
+    }
+    final references = <String>[];
+    const sources = [
+      'cash_sales',
+      'utang_transactions',
+      'transaction_reversals',
+      'transaction_corrections',
+      'gcash_service_transactions',
+      'maya_service_transactions',
+      'gcash_ledger_entries',
+      'maya_ledger_entries',
+      'loans',
+      'loan_payments',
+    ];
+    final union = sources
+        .map(
+          (table) =>
+              "SELECT upper(trim(reference)) ref FROM $table WHERE trim(reference)<>''",
+        )
+        .join(' UNION ALL ');
+    final duplicates = await db.rawQuery(
+      'SELECT ref FROM ($union) GROUP BY ref HAVING COUNT(*)>1',
+    );
+    if (duplicates.isNotEmpty) {
+      references.add(
+        _affected(
+          duplicates.length,
+          "Repeated transaction references — ${duplicates.take(5).map((r) => r['ref']).join(', ')}",
         ),
       );
     }
@@ -146,7 +229,7 @@ class DataIntegrityService {
     }
     final missingSupplierLedger = await db.rawQuery(
       '''SELECT a.id FROM consignment_allocations a
-      WHERE NOT EXISTS(SELECT 1 FROM consignor_ledger_entries l WHERE l.allocation_id=a.id)''',
+      WHERE COALESCE(a.actual_payable_centavos,a.payable_centavos)>0 AND NOT EXISTS(SELECT 1 FROM consignor_ledger_entries l WHERE l.allocation_id=a.id)''',
     );
     if (missingSupplierLedger.isNotEmpty) {
       consignmentIssues.add(
@@ -159,7 +242,8 @@ class DataIntegrityService {
     final incorrectSupplierLedger = await db.rawQuery(
       '''SELECT a.id FROM consignment_allocations a
       JOIN consignor_ledger_entries l ON l.allocation_id=a.id
-      WHERE l.amount_change_centavos<>COALESCE(a.actual_payable_centavos,a.payable_centavos)''',
+      JOIN consignment_batches b ON b.id=a.batch_id
+      WHERE l.consignor_id<>b.consignor_id OR l.amount_change_centavos<>COALESCE(a.actual_payable_centavos,a.payable_centavos)''',
     );
     if (incorrectSupplierLedger.isNotEmpty) {
       consignmentIssues.add(
@@ -169,13 +253,29 @@ class DataIntegrityService {
         ),
       );
     }
-    final invalidRemittance = await db.rawQuery(
-      '''SELECT consignor_id FROM consignor_ledger_entries
-      GROUP BY consignor_id HAVING SUM(amount_change_centavos)<0''',
-    );
+    final invalidRemittance = await db.rawQuery('''SELECT consignor_id FROM (
+        SELECT consignor_id,amount_change_centavos FROM consignor_ledger_entries
+        UNION ALL SELECT consignor_id,payable_change_centavos FROM consignment_allocation_reversals
+      ) GROUP BY consignor_id HAVING SUM(amount_change_centavos)<0''');
     if (invalidRemittance.isNotEmpty) {
       consignmentIssues.add(
         _affected(invalidRemittance.length, 'Supplier balances below zero'),
+      );
+    }
+    final supplierErrors = await db.rawQuery('''
+      SELECT p.id FROM consignor_remittances p LEFT JOIN consignor_ledger_entries l ON l.remittance_id=p.id
+      WHERE l.id IS NULL OR l.consignor_id<>p.consignor_id OR l.amount_change_centavos<>-p.amount_centavos
+      UNION ALL
+      SELECT r.id FROM consignment_allocation_reversals r JOIN consignment_allocations a ON a.id=r.allocation_id
+      JOIN consignment_batches b ON b.id=a.batch_id WHERE b.consignor_id<>r.consignor_id
+        OR r.payable_change_centavos<>-COALESCE(a.actual_payable_centavos,a.payable_centavos)
+    ''');
+    if (supplierErrors.isNotEmpty) {
+      consignmentIssues.add(
+        _affected(
+          supplierErrors.length,
+          'Supplier payments or reversals with incorrect ledger amounts',
+        ),
       );
     }
     if (tables.contains('expenses')) {
@@ -209,85 +309,88 @@ class DataIntegrityService {
     }
     if (tables.contains('sale_payments')) {
       final missingSalePayments = await db.rawQuery('''SELECT s.id FROM cash_sales s LEFT JOIN sale_payments p ON p.cash_sale_id=s.id
-        WHERE p.id IS NULL''');
+        WHERE p.id IS NULL OR p.amount_centavos<>s.total_centavos''');
       final missingExpensePayments = await db.rawQuery('''SELECT e.id FROM expenses e LEFT JOIN expense_payments p ON p.expense_id=e.id
-        WHERE p.id IS NULL''');
-      final wrongGCashPostings = await db.rawQuery(
-        '''SELECT p.id FROM sale_payments p WHERE p.payment_method='GCASH'
-        AND NOT EXISTS(SELECT 1 FROM gcash_ledger_entries g WHERE g.cash_sale_id=p.cash_sale_id)
-        UNION ALL SELECT p.id FROM expense_payments p WHERE p.payment_method='GCASH'
-        AND NOT EXISTS(SELECT 1 FROM gcash_ledger_entries g WHERE g.expense_id=p.expense_id)
-        UNION ALL SELECT p.id FROM utang_payments p WHERE p.payment_method='GCASH'
-        AND NOT EXISTS(SELECT 1 FROM gcash_ledger_entries g WHERE g.utang_payment_id=p.id)''',
-      );
+        WHERE p.id IS NULL OR p.amount_centavos<>e.amount_centavos''');
       if (missingSalePayments.isNotEmpty || missingExpensePayments.isNotEmpty) {
         paymentIssues.add(
           _affected(
             missingSalePayments.length + missingExpensePayments.length,
-            'Sales or expenses missing payment details',
+            'Sales or expenses with missing or inconsistent payment details',
           ),
         );
       }
-      if (wrongGCashPostings.isNotEmpty) {
-        paymentIssues.add(
-          _affected(
-            wrongGCashPostings.length,
-            'GCash balance changes missing for payments',
-          ),
-        );
-      }
+    }
+    final gcashIssues = <String>[];
+    for (final (wallet, issues, serviceLink, change) in [
+      (
+        'gcash',
+        gcashIssues,
+        'gcash_service_transaction_id',
+        'gcash_change_centavos',
+      ),
+      (
+        'maya',
+        mayaIssues,
+        'wallet_service_transaction_id',
+        'wallet_change_centavos',
+      ),
+    ]) {
+      final ledger = '${wallet}_ledger_entries';
+      final label = wallet == 'maya' ? 'Maya' : 'GCash';
+      // Only internal identifiers are interpolated. A reversal links back to
+      // the original entry and must cancel its signed amount exactly once.
       final mismatches = await db.rawQuery(
-        '''SELECT 'sale' kind,p.cash_sale_id id FROM sale_payments p
-        LEFT JOIN gcash_ledger_entries g ON g.cash_sale_id=p.cash_sale_id
-        WHERE (p.payment_method='GCASH' AND (g.id IS NULL OR g.amount_change_centavos<>p.amount_centavos)) OR (p.payment_method='CASH' AND g.id IS NOT NULL)
-        UNION ALL SELECT 'expense',p.expense_id FROM expense_payments p
-        LEFT JOIN gcash_ledger_entries g ON g.expense_id=p.expense_id
-        WHERE (p.payment_method='GCASH' AND (g.id IS NULL OR g.amount_change_centavos<>-p.amount_centavos)) OR (p.payment_method='CASH' AND g.id IS NOT NULL)
-        UNION ALL SELECT 'payment',p.id FROM utang_payments p
-        LEFT JOIN gcash_ledger_entries g ON g.utang_payment_id=p.id
-        WHERE (p.payment_method='GCASH' AND (g.id IS NULL OR g.amount_change_centavos<>p.amount_centavos)) OR (p.payment_method='CASH' AND g.id IS NOT NULL)
-        UNION ALL SELECT 'remittance',p.id FROM consignor_remittances p
-        LEFT JOIN gcash_ledger_entries g ON g.consignor_remittance_id=p.id
-        WHERE (p.payment_method='GCASH' AND (g.id IS NULL OR g.amount_change_centavos<>-p.amount_centavos)) OR (p.payment_method='CASH' AND g.id IS NOT NULL)
-        UNION ALL SELECT 'reversal',g.id FROM gcash_ledger_entries g JOIN gcash_ledger_entries original ON original.id=g.reversal_of_entry_id
-        WHERE g.amount_change_centavos<>-original.amount_change_centavos''',
+        '''
+        WITH sources(kind, source, method, amount, cancelled) AS (
+          SELECT 'sale',p.cash_sale_id,COALESCE(p.payment_method_display,p.payment_method),p.amount_centavos,s.status='REVERSED'
+          FROM sale_payments p JOIN cash_sales s ON s.id=p.cash_sale_id
+          UNION ALL SELECT 'expense',p.expense_id,COALESCE(p.payment_method_display,p.payment_method),-p.amount_centavos,e.status IN ('REVERSED','CORRECTED')
+          FROM expense_payments p JOIN expenses e ON e.id=p.expense_id
+          UNION ALL SELECT 'payment',id,COALESCE(payment_method_display,payment_method),amount_centavos,status='REVERSED' FROM utang_payments
+          UNION ALL SELECT 'remittance',id,COALESCE(payment_method_display,payment_method),-amount_centavos,0 FROM consignor_remittances
+        ), entries AS (
+          SELECT id, CASE WHEN cash_sale_id IS NOT NULL THEN 'sale'
+            WHEN expense_id IS NOT NULL THEN 'expense'
+            WHEN utang_payment_id IS NOT NULL THEN 'payment' ELSE 'remittance' END kind,
+            COALESCE(cash_sale_id,expense_id,utang_payment_id,consignor_remittance_id) source,
+            amount_change_centavos amount FROM $ledger
+        )
+        SELECT s.kind,s.source FROM sources s
+        LEFT JOIN entries g ON g.kind=s.kind AND g.source=s.source
+        LEFT JOIN $ledger r ON r.reversal_of_entry_id=g.id
+        GROUP BY s.kind,s.source
+        HAVING CASE WHEN s.method=? THEN COUNT(g.id)<>1 OR MAX(g.amount)<>s.amount
+          OR COUNT(r.id)<>s.cancelled ELSE COUNT(g.id)<>0 END
+      ''',
+        [wallet.toUpperCase()],
       );
       if (mismatches.isNotEmpty) {
-        paymentIssues.add(
+        issues.add(
           _affected(
             mismatches.length,
-            'GCash balance changes that do not match payments',
+            "$label balance changes that do not match payments — ${mismatches.take(5).map((r) => "${r['kind']} #${r['source']}").join(', ')}",
           ),
         );
       }
-    }
-    if (tables.contains('gcash_service_transactions')) {
-      final services = await db.rawQuery(
-        '''SELECT s.id FROM gcash_service_transactions s
-        WHERE NOT EXISTS(SELECT 1 FROM gcash_ledger_entries g WHERE g.gcash_service_transaction_id=s.id AND g.amount_change_centavos=s.gcash_change_centavos)
-        OR s.customer_total_centavos<>s.principal_centavos+s.fee_centavos
-        OR s.gcash_change_centavos<>(CASE WHEN s.status='REVERSAL' THEN -1 ELSE 1 END)*(CASE WHEN s.service_type='CASH_IN' THEN -s.principal_centavos ELSE s.principal_centavos END)
-        OR s.physical_cash_change_centavos<>(CASE WHEN s.status='REVERSAL' THEN -1 ELSE 1 END)*(CASE WHEN s.service_type='CASH_IN' THEN s.principal_centavos+s.fee_centavos ELSE -s.principal_centavos+s.fee_centavos END)
-        OR (s.status='REVERSAL' AND NOT EXISTS(SELECT 1 FROM gcash_service_transactions original WHERE original.id=s.reversal_of_service_id AND original.status='POSTED' AND original.service_type=s.service_type AND original.principal_centavos=s.principal_centavos AND original.fee_centavos=s.fee_centavos))''',
-      );
-      if (services.isNotEmpty) {
-        paymentIssues.add(
+      final reversed = await db.rawQuery('''SELECT r.id FROM $ledger r
+        JOIN $ledger original ON original.id=r.reversal_of_entry_id
+        WHERE r.amount_change_centavos<>-original.amount_change_centavos''');
+      if (reversed.isNotEmpty) {
+        issues.add(
           _affected(
-            services.length,
-            'GCash services with incomplete balance records',
+            reversed.length,
+            'Cancelled $label entries with incorrect balance changes',
           ),
         );
       }
-    }
-    if (tables.contains('maya_service_transactions') &&
-        tables.contains('maya_ledger_entries')) {
       final services = await db.rawQuery(
-        '''SELECT s.id FROM maya_service_transactions s
-        WHERE NOT EXISTS(SELECT 1 FROM maya_ledger_entries l
-          WHERE l.wallet_service_transaction_id=s.id
-            AND l.amount_change_centavos=s.wallet_change_centavos)
+        '''SELECT s.id FROM ${wallet}_service_transactions s
+        WHERE 1<>(SELECT COUNT(*) FROM $ledger l
+          WHERE l.$serviceLink=s.id
+            AND l.amount_change_centavos=s.$change)
         OR s.customer_total_centavos<>s.principal_centavos+s.fee_centavos
-        OR s.wallet_change_centavos<>(CASE WHEN s.status='REVERSAL' THEN -1 ELSE 1 END)*
+        OR s.$change<>(CASE WHEN s.status='REVERSAL' THEN -1 ELSE 1 END)*
           (CASE WHEN s.service_type='CASH_IN'
             THEN -(s.principal_centavos-CASE WHEN s.fee_option='DEDUCTED' THEN s.fee_centavos ELSE 0 END)
             ELSE s.principal_centavos+CASE WHEN s.fee_option='ADDED' THEN s.fee_centavos ELSE 0 END END)
@@ -296,7 +399,7 @@ class DataIntegrityService {
             THEN s.principal_centavos+CASE WHEN s.fee_option='ADDED' THEN s.fee_centavos ELSE 0 END
             ELSE -(s.principal_centavos-CASE WHEN s.fee_option='DEDUCTED' THEN s.fee_centavos ELSE 0 END) END)
         OR (s.status='REVERSAL' AND NOT EXISTS(
-          SELECT 1 FROM maya_service_transactions original
+          SELECT 1 FROM ${wallet}_service_transactions original
           WHERE original.id=s.reversal_of_service_id AND original.status='POSTED'
             AND original.service_type=s.service_type
             AND original.principal_centavos=s.principal_centavos
@@ -304,23 +407,10 @@ class DataIntegrityService {
             AND original.fee_option=s.fee_option))''',
       );
       if (services.isNotEmpty) {
-        mayaIssues.add(
+        issues.add(
           _affected(
             services.length,
-            'Maya services with balance records that do not match',
-          ),
-        );
-      }
-      final reversals = await db.rawQuery(
-        '''SELECT r.id FROM maya_ledger_entries r
-        JOIN maya_ledger_entries original ON original.id=r.reversal_of_entry_id
-        WHERE r.amount_change_centavos<>-original.amount_change_centavos''',
-      );
-      if (reversals.isNotEmpty) {
-        mayaIssues.add(
-          _affected(
-            reversals.length,
-            'Cancelled Maya entries with incorrect balance changes',
+            '$label services with incomplete balance records',
           ),
         );
       }
@@ -417,8 +507,10 @@ class DataIntegrityService {
       IntegritySection('UTANG', utangIssues),
       IntegritySection('Consignment', consignmentIssues),
       IntegritySection('Transactions', transactions),
+      IntegritySection('Transaction references', references),
       IntegritySection('Expenses', expenseIssues),
       IntegritySection('Payment Accounts', paymentIssues),
+      IntegritySection('GCash', gcashIssues),
       IntegritySection('Maya', mayaIssues),
       IntegritySection('Loans', loanIssues),
       IntegritySection('Daily Closing', closingIssues),

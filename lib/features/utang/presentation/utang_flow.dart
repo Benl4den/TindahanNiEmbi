@@ -1,7 +1,13 @@
+import 'package:tindahan_ni_embi/widgets/input_guidance.dart';
+
 import 'utang_accounts_layout.dart';
+import 'debt_badge.dart';
 import '../../../services/utang_aging.dart';
+
 import 'package:tindahan_ni_embi/core/theme/tablet_theme.dart';
+
 import 'dart:io';
+
 import '../../../services/utang_export_service.dart';
 import 'utang_export_screen.dart';
 
@@ -67,7 +73,8 @@ class _UtangCustomerScreenState extends State<UtangCustomerScreen> {
   final q = TextEditingController();
   late Future<List<Customer>> list;
   late Future<List<Customer>> allCustomers;
-  late Future<Map<int, UtangAge>> ages;
+  late Future<Map<int, AccountAges>> ages;
+  DebtBand? ageFilter;
   @override
   void initState() {
     super.initState();
@@ -87,7 +94,9 @@ class _UtangCustomerScreenState extends State<UtangCustomerScreen> {
 
   void reload() {
     allCustomers = widget.customers.searchActive();
-    list = q.text.trim().isEmpty ? allCustomers : widget.customers.searchActive(q.text);
+    list = q.text.trim().isEmpty
+        ? allCustomers
+        : widget.customers.searchActive(q.text);
     ages = loadUtangAges(widget.utang.db);
   }
 
@@ -152,36 +161,60 @@ class _UtangCustomerScreenState extends State<UtangCustomerScreen> {
     return _page(context, false);
   }
 
-  Widget _page(BuildContext context, bool phone) => LayoutBuilder(builder: (context, box) {
-    final headerExport = !phone && box.maxWidth >=
-        520 * MediaQuery.textScalerOf(context).scale(14) / 14;
-    return Scaffold(
-    appBar: AppBar(
-      titleSpacing: phone ? 12 : null,
-      title: const Text('Mga Nangutang'),
-      actions: [
-        if (headerExport && widget.utang.actorRole == 'OWNER')
-          UtangExportCard(compact: true, inHeader: true,
-            service: UtangExportService(widget.utang.db, actorRole: widget.utang.actorRole)),
-        const HelpButton(topic: HelpTopicId.utang),
-      ],
-    ),
-    body: FutureBuilder<Map<int, UtangAge>>(
-      future: ages,
-      builder: (context, snapshot) => UtangAccountsLayout(
-      ages: snapshot.connectionState == ConnectionState.done ? snapshot.data : null,
-      ageError: snapshot.hasError,
-      all: allCustomers, customers: list, search: q, phone: phone,
-      onSearch: (value) => setState(() {
-        list = value.trim().isEmpty ? allCustomers : widget.customers.searchActive(value);
-      }), onAdd: create,
-      onOpen: openCustomer, onRetry: () => setState(reload),
-      export: !headerExport && widget.utang.actorRole == 'OWNER'
-        ? UtangExportService(widget.utang.db, actorRole: widget.utang.actorRole) : null,
-      ),
-    ),
-    );
-  });
+  Widget _page(BuildContext context, bool phone) => LayoutBuilder(
+    builder: (context, box) {
+      final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+      final headerExport =
+          !phone && scale <= 1.15 && box.maxWidth >= 600 * scale;
+      return Scaffold(
+        appBar: AppBar(
+          titleSpacing: phone ? 12 : null,
+          title: const Text('Mga Nangutang'),
+          actions: [
+            if (headerExport && widget.utang.actorRole == 'OWNER')
+              UtangExportCard(
+                compact: true,
+                inHeader: true,
+                service: UtangExportService(
+                  widget.utang.db,
+                  actorRole: widget.utang.actorRole,
+                ),
+              ),
+            const HelpButton(topic: HelpTopicId.utang),
+          ],
+        ),
+        body: FutureBuilder<Map<int, AccountAges>>(
+          future: ages,
+          builder: (context, snapshot) => UtangAccountsLayout(
+            ages: snapshot.connectionState == ConnectionState.done
+                ? snapshot.data
+                : null,
+            ageError: snapshot.hasError,
+            ageFilter: ageFilter,
+            onAgeFilter: (value) => setState(() => ageFilter = value),
+            all: allCustomers,
+            customers: list,
+            search: q,
+            phone: phone,
+            onSearch: (value) => setState(() {
+              list = value.trim().isEmpty
+                  ? allCustomers
+                  : widget.customers.searchActive(value);
+            }),
+            onAdd: create,
+            onOpen: openCustomer,
+            onRetry: () => setState(reload),
+            export: !headerExport && widget.utang.actorRole == 'OWNER'
+                ? UtangExportService(
+                    widget.utang.db,
+                    actorRole: widget.utang.actorRole,
+                  )
+                : null,
+          ),
+        ),
+      );
+    },
+  );
   Widget _customerTools(BuildContext context, bool phone) {
     final search = AppSearchField(
       controller: q,
@@ -395,10 +428,20 @@ class _UtangProductsScreenState extends State<UtangProductsScreen> {
           ]
         : choices;
     final measured =
-        product.baseUnitCode == 'GRAM' &&
+        (product.baseUnitCode == 'GRAM' ||
+            product.baseUnitCode == 'MILLILITER') &&
         usable.any((x) => x.baseQuantity >= 1000);
     if (usable.length == 1 && !measured) {
-      setState(() => c.add(product, usable.single));
+      try {
+        setState(() => c.add(product, usable.single));
+      } on StateError {
+        await guideInput(
+          context,
+          'Insufficient stock',
+          'There is not enough ${product.name} left for another ${usable.single.name}. Reduce the quantity in your cart or choose another product.',
+          action: 'Review items',
+        );
+      }
       return;
     }
     var selected = usable.first;
@@ -409,6 +452,7 @@ class _UtangProductsScreenState extends State<UtangProductsScreen> {
           context: context,
           builder: (dialog) => StatefulBuilder(
             builder: (_, setLocal) => AlertDialog(
+              scrollable: true,
               title: Text(product.name),
               content: SizedBox(
                 width: 420,
@@ -437,15 +481,25 @@ class _UtangProductsScreenState extends State<UtangProductsScreen> {
                     ),
                     const SizedBox(height: 12),
                     TextField(
+                      inputFormatters: [
+                        (product.baseUnitCode == 'GRAM' ||
+                                    product.baseUnitCode == 'MILLILITER') &&
+                                selected.baseQuantity >= 1000
+                            ? GuidedInput.measured
+                            : GuidedInput.whole,
+                      ],
                       controller: quantity,
                       keyboardType: const TextInputType.numberWithOptions(
                         decimal: true,
                       ),
                       decoration: InputDecoration(
                         labelText:
-                            product.baseUnitCode == 'GRAM' &&
+                            (product.baseUnitCode == 'GRAM' ||
+                                    product.baseUnitCode == 'MILLILITER') &&
                                 selected.baseQuantity >= 1000
-                            ? 'Quantity in kg'
+                            ? (product.baseUnitCode == 'GRAM'
+                                  ? 'Quantity in kg'
+                                  : 'Quantity in liters')
                             : 'Quantity',
                         errorText: error,
                       ),
@@ -464,7 +518,8 @@ class _UtangProductsScreenState extends State<UtangProductsScreen> {
                       final parsed = parseSaleQuantity(
                         quantity.text,
                         measured:
-                            product.baseUnitCode == 'GRAM' &&
+                            (product.baseUnitCode == 'GRAM' ||
+                                product.baseUnitCode == 'MILLILITER') &&
                             selected.baseQuantity >= 1000,
                       );
                       if (parsed.value * selected.baseQuantity % parsed.scale !=
@@ -472,6 +527,27 @@ class _UtangProductsScreenState extends State<UtangProductsScreen> {
                         throw const FormatException(
                           'Quantity cannot be converted exactly.',
                         );
+                      }
+                      final reserved = c.lines
+                          .where((line) => line.product.id == product.id)
+                          .fold<int>(
+                            0,
+                            (total, line) => total + line.baseQuantity,
+                          );
+                      final available = product.currentQuantity - reserved;
+                      if (parsed.value * selected.baseQuantity ~/ parsed.scale >
+                          available) {
+                        guideStock(
+                          dialog,
+                          quantity,
+                          available,
+                          selected.baseQuantity,
+                          selected.name,
+                          (product.baseUnitCode == 'GRAM' ||
+                                  product.baseUnitCode == 'MILLILITER') &&
+                              selected.baseQuantity >= 1000,
+                        );
+                        return;
                       }
                       Navigator.pop(dialog, (
                         option: selected,
@@ -664,6 +740,9 @@ class _UtangReviewScreenState extends State<UtangReviewScreen> {
     if (saving) return;
     setState(() => saving = true);
     try {
+      final account = await widget.customers.details(widget.customer.id);
+      if (!mounted || !await reviewOlderDebt(context, account) || !mounted)
+        return;
       await widget.utang.save(
         UtangDraft(
           customerId: widget.customer.id,
@@ -824,6 +903,7 @@ class _CustomerUtangState extends State<CustomerUtangScreen> {
   }
 
   Future<void> _addExistingUtang(Customer customer) async {
+    DateTime? originalDate;
     final amount = TextEditingController();
     final note = TextEditingController();
     var submitted = false, saving = false;
@@ -832,6 +912,7 @@ class _CustomerUtangState extends State<CustomerUtangScreen> {
       context: context,
       builder: (dialog) => StatefulBuilder(
         builder: (_, set) => AlertDialog(
+          scrollable: true,
           title: const Text('Add Existing UTANG Amount'),
           content: SizedBox(
             width: 420,
@@ -843,6 +924,7 @@ class _CustomerUtangState extends State<CustomerUtangScreen> {
                 ),
                 const SizedBox(height: 16),
                 TextField(
+                  inputFormatters: [GuidedInput.money],
                   controller: amount,
                   onChanged: (_) => set(() {}),
                   autofocus: true,
@@ -867,6 +949,13 @@ class _CustomerUtangState extends State<CustomerUtangScreen> {
                     labelText: 'Note or reference (optional)',
                   ),
                 ),
+                _OriginalDateField(
+                  date: originalDate,
+                  latest: DateTime.now(),
+                  onChanged: saving
+                      ? null
+                      : (date) => set(() => originalDate = date),
+                ),
                 if (error != null) Text(error!),
               ],
             ),
@@ -882,13 +971,23 @@ class _CustomerUtangState extends State<CustomerUtangScreen> {
                   : () async {
                       final cents = parseMoneyCentavos(amount.text);
                       set(() => submitted = true);
-                      if (cents == null || cents <= 0) return;
+                      if (cents == null || cents <= 0) {
+                        await guideInput(
+                          dialog,
+                          'Check existing UTANG',
+                          'Enter a positive unpaid balance, like 500 or 125.50.',
+                          controller: amount,
+                          action: 'Edit amount',
+                        );
+                        return;
+                      }
                       set(() {
                         saving = true;
                         error = null;
                       });
                       try {
                         await widget.utang.addExistingBalance(
+                          originalDebtDate: originalDate,
                           customerId: customer.id,
                           amountCentavos: cents,
                           note: note.text,
@@ -916,11 +1015,24 @@ class _CustomerUtangState extends State<CustomerUtangScreen> {
   Widget build(BuildContext context) => CustomerLayout(builder: _accountPage);
 
   Widget _accountPage(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Customer Account Details'), actions: [
-      if (widget.utang.actorRole == 'OWNER') IconButton(tooltip: 'Export Statement',
-        icon: const Icon(Icons.picture_as_pdf), onPressed: () => openUtangExport(context,
-          UtangExportService(widget.utang.db, actorRole: widget.utang.actorRole), customerId: widget.customerId)),
-    ]),
+    appBar: AppBar(
+      title: const Text('Customer Account Details'),
+      actions: [
+        if (widget.utang.actorRole == 'OWNER')
+          IconButton(
+            tooltip: 'Export Statement',
+            icon: const Icon(Icons.picture_as_pdf),
+            onPressed: () => openUtangExport(
+              context,
+              UtangExportService(
+                widget.utang.db,
+                actorRole: widget.utang.actorRole,
+              ),
+              customerId: widget.customerId,
+            ),
+          ),
+      ],
+    ),
     body: FutureBuilder<CustomerDetails>(
       future: data,
       builder: (_, s) {
@@ -945,10 +1057,14 @@ class _CustomerUtangState extends State<CustomerUtangScreen> {
         final d = s.data!;
         final currentBalance =
             visibleBalanceCentavos ?? d.customer.balanceCentavos;
+        final breakdown = DebtBreakdown(d);
         return CustomerAccountDetailsView(
           details: d,
           currentBalanceCentavos: currentBalance,
-          outstandingCount: _outstandingCount(d),
+          debtBreakdown: breakdown,
+          outstandingCount: breakdown.remaining.values
+              .where((due) => due > 0)
+              .length,
           filter: filter,
           onFilterChanged: (value) => setState(() => filter = value),
           onEditProfile: () async {
@@ -1021,6 +1137,10 @@ class _CustomerUtangState extends State<CustomerUtangScreen> {
       builder: (_) => UtangDetailsDialog(
         repository: widget.customers,
         transactionId: entry.utangTransactionId!,
+        remaining: DebtBreakdown(details).remaining[entry.id],
+        accountBalance: details.customer.balanceCentavos,
+        originalDate: entry.originalDebtDate,
+        dateRepository: widget.utang.actorRole == 'OWNER' ? widget.utang : null,
         previousCentavos: previous,
         resultingCentavos: previous + entry.amountCentavos,
         reversals: widget.reversals,
@@ -1037,6 +1157,7 @@ class _CustomerUtangState extends State<CustomerUtangScreen> {
       context: context,
       builder: (x) => StatefulBuilder(
         builder: (_, set) => AlertDialog(
+          scrollable: true,
           title: const Text('Cancel Payment Record?'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1057,7 +1178,7 @@ class _CustomerUtangState extends State<CustomerUtangScreen> {
                 controller: pin,
                 onChanged: (_) => set(() => pinError = null),
                 obscureText: true,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                inputFormatters: [GuidedInput.pin],
                 keyboardType: TextInputType.number,
                 decoration: InputDecoration(
                   labelText: 'Owner PIN',
@@ -1142,6 +1263,7 @@ class _CustomerUtangState extends State<CustomerUtangScreen> {
     await showDialog<void>(
       context: context,
       builder: (dialog) => AlertDialog(
+        scrollable: true,
         title: const Text('Payment Details'),
         content: SizedBox(
           width: 520,
@@ -1218,6 +1340,7 @@ class _CustomerUtangState extends State<CustomerUtangScreen> {
           final maxPayment =
               customer.balanceCentavos + entry.amountCentavos.abs();
           final content = AlertDialog(
+            scrollable: true,
             title: const Text('Fix Payment Details'),
             content: SizedBox(
               width: 520,
@@ -1230,6 +1353,7 @@ class _CustomerUtangState extends State<CustomerUtangScreen> {
                   ),
                   const SizedBox(height: 12),
                   TextField(
+                    inputFormatters: [GuidedInput.money],
                     controller: amount,
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
@@ -1268,7 +1392,7 @@ class _CustomerUtangState extends State<CustomerUtangScreen> {
                     controller: pin,
                     onChanged: (_) => set(() => pinError = null),
                     obscureText: true,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    inputFormatters: [GuidedInput.pin],
                     keyboardType: TextInputType.number,
                     decoration: InputDecoration(
                       labelText: 'Owner PIN',
@@ -1349,18 +1473,51 @@ class _CustomerUtangState extends State<CustomerUtangScreen> {
     );
     if (done == true && mounted) setState(reload);
   }
+}
 
-  int _outstandingCount(CustomerDetails details) {
-    var remaining = details.customer.balanceCentavos, count = 0;
-    final debts = details.ledger.where((e) => e.type == 'UTANG').toList()
-      ..sort((a, b) => b.occurredAt.compareTo(a.occurredAt));
-    for (final debt in debts) {
-      if (remaining <= 0) break;
-      count++;
-      remaining -= debt.amountCentavos;
-    }
-    return count;
-  }
+class _OriginalDateField extends StatelessWidget {
+  const _OriginalDateField({
+    required this.date,
+    required this.latest,
+    required this.onChanged,
+  });
+  final DateTime? date;
+  final DateTime latest;
+  final ValueChanged<DateTime?>? onChanged;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Expanded(
+        child: TextButton.icon(
+          icon: const Icon(Icons.calendar_today_outlined),
+          label: Text(
+            date == null
+                ? 'Set original debt date (optional)'
+                : 'Original debt date · ${MaterialLocalizations.of(context).formatShortDate(date!)}',
+          ),
+          onPressed: onChanged == null
+              ? null
+              : () async {
+                  final picked = await showDatePicker(
+                    context: context,
+                    initialDate: date ?? latest,
+                    firstDate: DateTime(1900),
+                    lastDate: latest,
+                    helpText: 'Original debt date',
+                  );
+                  if (context.mounted && picked != null) onChanged!(picked);
+                },
+        ),
+      ),
+      if (date != null)
+        IconButton(
+          tooltip: 'Clear original date',
+          icon: const Icon(Icons.clear),
+          onPressed: onChanged == null ? null : () => onChanged!(null),
+        ),
+    ],
+  );
 }
 
 class UtangDetailsDialog extends StatelessWidget {
@@ -1370,11 +1527,18 @@ class UtangDetailsDialog extends StatelessWidget {
     required this.transactionId,
     required this.previousCentavos,
     required this.resultingCentavos,
+    this.remaining,
+    this.accountBalance,
+    this.originalDate,
+    this.dateRepository,
     this.reversals,
   });
   final CustomerRepository repository;
   final int transactionId;
   final int previousCentavos, resultingCentavos;
+  final int? remaining, accountBalance;
+  final DateTime? originalDate;
+  final UtangRepository? dateRepository;
   final ReversalRepository? reversals;
   @override
   Widget build(BuildContext context) => Dialog(
@@ -1449,10 +1613,11 @@ class UtangDetailsDialog extends StatelessWidget {
                     overflowSpacing: 8,
                     children: [
                       if (reversals != null && d['status'] == 'POSTED') ...[
-                        TextButton(
-                          onPressed: () => _correct(context, d),
-                          child: const Text('Fix details'),
-                        ),
+                        if (!isExistingBalance)
+                          TextButton(
+                            onPressed: () => _correct(context, d),
+                            child: const Text('Fix details'),
+                          ),
                         TextButton(
                           style: TextButton.styleFrom(
                             foregroundColor: Theme.of(context)
@@ -1463,9 +1628,7 @@ class UtangDetailsDialog extends StatelessWidget {
                             context,
                             isExistingBalance: isExistingBalance,
                           ),
-                          child: Text(
-                            isExistingBalance ? 'Cancel entry' : 'Cancel sale',
-                          ),
+                          child: const Text('Reverse transaction'),
                         ),
                       ],
                       FilledButton(
@@ -1516,7 +1679,7 @@ class UtangDetailsDialog extends StatelessWidget {
                     style: theme.textTheme.titleMedium,
                   ),
                   Text(
-                    '${localizations.formatMediumDate(occurredAt)} · ${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(occurredAt))}',
+                    'Recorded ${localizations.formatShortDate(occurredAt)} · ${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(occurredAt))}',
                     style: TextStyle(color: colors.onSurfaceVariant),
                   ),
                 ],
@@ -1593,13 +1756,13 @@ class UtangDetailsDialog extends StatelessWidget {
         const SizedBox(height: 20),
         DecoratedBox(
           decoration: BoxDecoration(
-            color: colors.primaryContainer,
+            color: colors.surfaceContainerLow,
             borderRadius: BorderRadius.circular(16),
           ),
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: DefaultTextStyle.merge(
-              style: TextStyle(color: colors.onPrimaryContainer),
+              style: TextStyle(color: colors.onSurface),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -1615,7 +1778,9 @@ class UtangDetailsDialog extends StatelessWidget {
                       Text(
                         standardMoney(details['total_centavos']! as int),
                         style: theme.textTheme.headlineMedium?.copyWith(
-                          color: colors.onPrimaryContainer,
+                          color: theme.brightness == Brightness.dark
+                              ? Colors.amber.shade300
+                              : const Color(0xff965000),
                           fontWeight: FontWeight.w800,
                         ),
                       ),
@@ -1634,6 +1799,59 @@ class UtangDetailsDialog extends StatelessWidget {
             ),
           ),
         ),
+        if (details['status'] == 'POSTED' && remaining != null) ...[
+          const SizedBox(height: 16),
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              Text('Payment status', style: theme.textTheme.titleMedium),
+              DebtBadge(
+                remaining == 0
+                    ? 'Fully paid'
+                    : remaining! < (details['total_centavos'] as int)
+                    ? 'Partially paid'
+                    : 'Unpaid',
+                remaining == 0 ? DebtBand.settled : DebtBand.follow,
+              ),
+            ],
+          ),
+          _balance(
+            'Amount paid',
+            standardMoney((details['total_centavos'] as int) - remaining!),
+          ),
+          _balance('Remaining on this entry', standardMoney(remaining!)),
+          if (accountBalance != null)
+            _balance('Current account balance', standardMoney(accountBalance!)),
+        ],
+        if (isExistingBalance) ...[
+          _balance(
+            'Original debt date',
+            originalDate == null
+                ? 'Unknown'
+                : localizations.formatShortDate(originalDate!),
+          ),
+          if (dateRepository != null && details['status'] == 'POSTED')
+            _OriginalDateField(
+              date: originalDate,
+              latest: occurredAt,
+              onChanged: (date) async {
+                try {
+                  await dateRepository!.setOriginalDate(transactionId, date);
+                  if (context.mounted) Navigator.pop(context);
+                } catch (_) {
+                  if (context.mounted)
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Could not save the original date.'),
+                      ),
+                    );
+                }
+              },
+            ),
+        ],
         if (note.isNotEmpty) ...[
           const SizedBox(height: 20),
           Container(
@@ -1675,10 +1893,11 @@ class UtangDetailsDialog extends StatelessWidget {
       context: context,
       builder: (x) => StatefulBuilder(
         builder: (_, set) => AlertDialog(
+          scrollable: true,
           title: Text(
             isExistingBalance
-                ? 'Cancel existing UTANG entry?'
-                : 'Cancel UTANG Sale?',
+                ? 'Reverse existing UTANG entry?'
+                : 'Reverse UTANG sale?',
           ),
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1699,7 +1918,7 @@ class UtangDetailsDialog extends StatelessWidget {
                 controller: pin,
                 onChanged: (_) => set(() => pinError = null),
                 obscureText: true,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                inputFormatters: [GuidedInput.pin],
                 keyboardType: TextInputType.number,
                 decoration: InputDecoration(
                   labelText: 'Owner PIN',
@@ -1766,7 +1985,7 @@ class UtangDetailsDialog extends StatelessWidget {
                         }
                       }
                     },
-              child: const Text('Confirm Cancellation'),
+              child: const Text('Reverse transaction'),
             ),
           ],
         ),
@@ -1782,11 +2001,7 @@ class UtangDetailsDialog extends StatelessWidget {
     Map<String, Object?> details,
   ) async {
     final db = reversals!.db;
-    final products = await db.query(
-      'products',
-      where: 'is_archived=0',
-      orderBy: 'name COLLATE NOCASE',
-    );
+    final products = await db.rawQuery(CorrectionLines.productsSql);
     final customers = await db.query(
       'customers',
       where: 'is_archived=0',
@@ -1794,16 +2009,9 @@ class UtangDetailsDialog extends StatelessWidget {
     );
     if (!context.mounted) return;
     final originalItems = details['items']! as List<Map<String, Object?>>;
-    final quantities = <int, int>{
-      for (final x in originalItems)
-        x['product_id']! as int: x['quantity']! as int,
-    };
-    final names = <int, String>{
-      for (final x in products) x['id']! as int: x['name']! as String,
-    };
-    for (final x in originalItems) {
-      names[x['product_id']! as int] = x['product_name_snapshot']! as String;
-    }
+    final lines = CorrectionLines(originalItems, products);
+    final quantities = lines.quantities;
+    final names = lines.names;
     var customerId = details['customer_id']! as int;
     int? addId = products.isEmpty ? null : products.first['id']! as int;
     final reason = TextEditingController(), pin = TextEditingController();
@@ -1919,7 +2127,7 @@ class UtangDetailsDialog extends StatelessWidget {
                     controller: pin,
                     onChanged: (_) => set(() => pinError = null),
                     obscureText: true,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    inputFormatters: [GuidedInput.pin],
                     keyboardType: TextInputType.number,
                     decoration: InputDecoration(
                       labelText: 'Owner PIN',
@@ -1974,14 +2182,7 @@ class UtangDetailsDialog extends StatelessWidget {
                           originalId: transactionId,
                           corrected: UtangDraft(
                             customerId: customerId,
-                            items: quantities.entries
-                                .map(
-                                  (e) => UtangItemDraft(
-                                    productId: e.key,
-                                    quantity: e.value,
-                                  ),
-                                )
-                                .toList(),
+                            items: quantities.entries.map(lines.draft).toList(),
                           ),
                           reason: reason.text,
                           ownerPinAuthorized: authorized,

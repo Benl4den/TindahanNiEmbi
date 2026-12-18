@@ -47,7 +47,7 @@ class CorrectionRepository {
     return AppRefreshController.instance.after(
       db.transaction((tx) async {
         final payment = (await tx.rawQuery(
-          '''SELECT sp.payment_method,sp.gcash_reference FROM sale_payments sp
+          '''SELECT COALESCE(sp.payment_method_display,sp.payment_method) payment_method, COALESCE(sp.payment_reference,sp.gcash_reference) gcash_reference FROM sale_payments sp
           WHERE sp.cash_sale_id=? LIMIT 1''',
           [originalId],
         )).single;
@@ -151,9 +151,9 @@ class CorrectionRepository {
               amountCentavos: correctedAmountCentavos,
               notes: notes,
               paymentMethod: PaymentMethod.fromDatabase(
-                original.single['payment_method'],
+                original.single['payment_method_display'] ?? original.single['payment_method'],
               ),
-              gcashReference: original.single['gcash_reference'] as String?,
+              gcashReference: (original.single['payment_reference'] ?? original.single['gcash_reference']) as String?,
             );
         final reference = 'PAY-${replacementId.toString().padLeft(6, '0')}';
         final correction = await _link(

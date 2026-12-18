@@ -1,5 +1,9 @@
+import 'package:tindahan_ni_embi/widgets/input_guidance.dart';
+
 import '../../../core/layout/tablet_layout.dart';
+
 import 'package:tindahan_ni_embi/core/theme/phone_theme.dart';
+
 import 'dart:io';
 import 'dart:convert';
 import 'dart:async';
@@ -181,12 +185,60 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
         'Units and packaging are still loading. Please try again.',
       );
     }
-    if (!_formKey.currentState!.validate() || _categoryId == null || _saving) {
+    if (_saving ||
+        !await guideForm(_formKey.currentState!) ||
+        !mounted ||
+        _categoryId == null ||
+        _saving) {
       return;
     }
     setState(() => _saving = true);
     try {
       final existing = widget.product;
+      if (existing == null || existing.name != _name.text.trim()) {
+        final matches = await widget.repository.searchActive(_name.text.trim());
+        if (!mounted) return;
+        if (matches.any(
+          (p) =>
+              p.id != existing?.id &&
+              p.name.toLowerCase() == _name.text.trim().toLowerCase(),
+        )) {
+          if (!await guideInput(
+                context,
+                'Product name already used',
+                'Check the existing product in Inventory before adding stock. Continue only for a separate product.',
+                action: 'Edit name',
+                controller: _name,
+                suggestion: 'Continue',
+              ) ||
+              !mounted)
+            return;
+        }
+      }
+      final package = _units!.purchasePackages
+          .where((p) => p.isDefault)
+          .firstOrNull;
+      final cost = _money(_purchase.text);
+      if (package != null && cost != null && package.baseQuantity > 0) {
+        final below = _units!.sellingOptions
+            .where(
+              (o) =>
+                  o.priceCentavos * package.baseQuantity <
+                  cost * o.baseQuantity,
+            )
+            .firstOrNull;
+        if (below != null &&
+            (!await guideInput(
+                  context,
+                  'Selling below cost',
+                  '${below.name} sells for ${standardMoney(below.priceCentavos)}. Estimated cost per selling unit is ${standardMoney((cost * below.baseQuantity / package.baseQuantity).round())}. Review the package size and price.',
+                  action: 'Review price',
+                  suggestion: 'Save anyway',
+                  controller: _selling,
+                ) ||
+                !mounted))
+          return;
+      }
       if (existing == null) {
         final draft = ProductDraft(
           categoryId: _categoryId!,
@@ -236,7 +288,13 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
       _saved = true;
       if (mounted) Navigator.pop(context, true);
     } on InvalidProductException catch (error) {
-      if (mounted) _message(error.message);
+      if (mounted)
+        await guideInput(
+          context,
+          'Check product details',
+          error.message,
+          action: 'Review product',
+        );
     } catch (_) {
       if (mounted) _message(AppStrings.couldNotSave);
     } finally {
@@ -645,6 +703,9 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     String? Function(String?)? validator,
     ValueChanged<String>? onChanged,
   }) => TextFormField(
+    inputFormatters: [
+      if (controller != _name) money ? GuidedInput.money : GuidedInput.whole,
+    ],
     controller: controller,
     style: TextStyle(fontSize: PhoneTheme.isPhone(context) ? 14 : 20),
     keyboardType: money
@@ -653,7 +714,9 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     decoration: InputDecoration(
       labelText: label,
       border: const OutlineInputBorder(),
-      contentPadding: PhoneTheme.isPhone(context) ? null : const EdgeInsets.all(20),
+      contentPadding: PhoneTheme.isPhone(context)
+          ? null
+          : const EdgeInsets.all(20),
       prefixText: money ? '₱ ' : null,
     ),
     onTap: controller == _name

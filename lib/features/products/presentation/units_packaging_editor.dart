@@ -1,3 +1,4 @@
+import 'package:tindahan_ni_embi/widgets/input_guidance.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -252,7 +253,7 @@ class _UnitsPackagingEditorState extends State<UnitsPackagingEditor> {
           final quantityField = TextFormField(
             key: ValueKey('purchase-qty-$index-${item.baseQuantity}'),
             initialValue: '${item.baseQuantity}',
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            inputFormatters: [GuidedInput.whole],
             keyboardType: TextInputType.number,
             decoration: InputDecoration(
               labelText: widget.cigaretteMode && index == 0
@@ -324,7 +325,7 @@ class _UnitsPackagingEditorState extends State<UnitsPackagingEditor> {
           final quantityField = TextFormField(
             key: ValueKey('sale-qty-$index-${item.baseQuantity}'),
             initialValue: '${item.baseQuantity}',
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            inputFormatters: [GuidedInput.whole],
             keyboardType: TextInputType.number,
             readOnly: widget.cigaretteMode && index == 0,
             decoration: InputDecoration(
@@ -335,6 +336,7 @@ class _UnitsPackagingEditorState extends State<UnitsPackagingEditor> {
                 _replaceSale(index, quantity: int.tryParse(text)),
           );
           final priceField = TextFormField(
+            inputFormatters: [GuidedInput.money],
             key: ValueKey('sale-price-$index-${item.priceCentavos}'),
             initialValue: (item.priceCentavos / 100).toStringAsFixed(2),
             keyboardType: const TextInputType.numberWithOptions(decimal: true),

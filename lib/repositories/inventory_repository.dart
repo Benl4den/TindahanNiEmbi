@@ -12,12 +12,15 @@ class InvalidInventoryOperation implements Exception {
 class OwnedInventoryProductValue {
   const OwnedInventoryProductValue({
     required this.productId,
+    this.saleSize = 1,
+    this.saleUnit,
     required this.currentStockCostCentavos,
     required this.potentialSalesValueCentavos,
     this.hasIncompletePurchaseHistory = false,
   });
 
-  final int productId;
+  final int productId, saleSize;
+  final String? saleUnit;
   final bool hasIncompletePurchaseHistory;
   final int currentStockCostCentavos;
   final int potentialSalesValueCentavos;
@@ -46,9 +49,10 @@ class OwnedInventoryHealth {
     required this.lowStock,
     required this.outOfStock,
     required this.noRecentSales,
+    this.inactiveIds = const {},
   });
 
-  final Set<int> productIds;
+  final Set<int> productIds, inactiveIds;
   final int activeProducts;
   final int lowStock;
   final int outOfStock;
@@ -68,11 +72,13 @@ class InventoryRepository {
       where += ' AND current_quantity = 0';
     }
     if (status == ProductStockStatus.lowStock) where += ' AND current_quantity > 0 AND current_quantity <= minimum_stock_level';
-    final rows = await _database.query(
-      'products',
-      where: where,
-      orderBy: 'name COLLATE NOCASE',
-    );
+    final rows = await _database.rawQuery('''SELECT p.*,
+      k.base_quantity default_purchase_base_quantity,
+      k.name default_purchase_package_name
+      FROM products p LEFT JOIN product_purchase_packages k ON k.id=(
+        SELECT id FROM product_purchase_packages WHERE product_id=p.id
+        AND is_default=1 AND is_archived=0 LIMIT 1)
+      WHERE p.$where ORDER BY p.name COLLATE NOCASE''');
     return rows.map(Product.fromMap).toList(growable: false);
   }
 
@@ -105,7 +111,7 @@ class InventoryRepository {
     var active = 0;
     var low = 0;
     var out = 0;
-    var noSales = 0;
+    final noSales = <int>{};
     for (final row in rows) {
       final quantity = row['current_quantity'] as int;
       if (quantity == 0) {
@@ -113,7 +119,8 @@ class InventoryRepository {
       } else {
         active++;
         if (quantity <= (row['minimum_stock_level'] as int)) low++;
-        if (includeRecentSales && row['recently_sold'] == 0) noSales++;
+        if (includeRecentSales && row['recently_sold'] == 0)
+          noSales.add(row['id'] as int);
       }
     }
     return OwnedInventoryHealth(
@@ -121,7 +128,8 @@ class InventoryRepository {
       activeProducts: active,
       lowStock: low,
       outOfStock: out,
-      noRecentSales: noSales,
+      noRecentSales: noSales.length,
+      inactiveIds: noSales,
     );
   }
 
@@ -131,7 +139,7 @@ class InventoryRepository {
       COALESCE(SUM((p.current_quantity * p.purchase_price_centavos +
         COALESCE((SELECT k.base_quantity FROM product_purchase_packages k WHERE k.product_id=p.id AND k.is_default=1 AND k.is_archived=0 LIMIT 1),1)/2) /
         COALESCE((SELECT k.base_quantity FROM product_purchase_packages k WHERE k.product_id=p.id AND k.is_default=1 AND k.is_archived=0 LIMIT 1),1)),0) inventory_cost,
-      COALESCE(SUM(p.current_quantity * p.selling_price_centavos),0) potential_sales
+      COALESCE(SUM(((p.current_quantity * p.selling_price_centavos + COALESCE((SELECT o.base_quantity FROM product_selling_options o WHERE o.product_id=p.id AND o.is_default=1 AND o.is_archived=0 LIMIT 1),1)/2) / COALESCE((SELECT o.base_quantity FROM product_selling_options o WHERE o.product_id=p.id AND o.is_default=1 AND o.is_archived=0 LIMIT 1),1))),0) potential_sales
       FROM products p WHERE p.is_archived=0 AND NOT EXISTS(
         SELECT 1 FROM product_inventory_groups m JOIN inventory_groups g ON g.id=m.inventory_group_id
         WHERE m.product_id=p.id AND m.archived_at IS NULL AND g.code='CONSIGNMENT')''',
@@ -148,13 +156,15 @@ class InventoryRepository {
   Future<Map<int, OwnedInventoryProductValue>> ownedProductValues() async {
     final rows = await _database.rawQuery(
       '''SELECT p.id,
+      (SELECT name FROM product_selling_options WHERE product_id=p.id AND is_default=1 AND is_archived=0 LIMIT 1) sale_unit,
+      (SELECT base_quantity FROM product_selling_options WHERE product_id=p.id AND is_default=1 AND is_archived=0 LIMIT 1) sale_size,
       EXISTS(SELECT 1 FROM inventory_movements m JOIN inventory_transactions t ON t.id=m.inventory_transaction_id
         WHERE m.product_id=p.id AND t.type IN('INITIAL_STOCK','STOCK_IN')
           AND m.quantity_change>0 AND m.unit_cost_centavos IS NULL) incomplete_history,
       (p.current_quantity * p.purchase_price_centavos +
         COALESCE((SELECT k.base_quantity FROM product_purchase_packages k WHERE k.product_id=p.id AND k.is_default=1 AND k.is_archived=0 LIMIT 1),1)/2) /
         COALESCE((SELECT k.base_quantity FROM product_purchase_packages k WHERE k.product_id=p.id AND k.is_default=1 AND k.is_archived=0 LIMIT 1),1) AS stock_cost,
-      p.current_quantity * p.selling_price_centavos AS potential_sales
+      ((p.current_quantity * p.selling_price_centavos + COALESCE((SELECT o.base_quantity FROM product_selling_options o WHERE o.product_id=p.id AND o.is_default=1 AND o.is_archived=0 LIMIT 1),1)/2) / COALESCE((SELECT o.base_quantity FROM product_selling_options o WHERE o.product_id=p.id AND o.is_default=1 AND o.is_archived=0 LIMIT 1),1)) AS potential_sales
       FROM products p WHERE p.is_archived=0 AND NOT EXISTS(
         SELECT 1 FROM product_inventory_groups m JOIN inventory_groups g ON g.id=m.inventory_group_id
         WHERE m.product_id=p.id AND m.archived_at IS NULL AND g.code='CONSIGNMENT')''',
@@ -163,6 +173,8 @@ class InventoryRepository {
       for (final row in rows)
         row['id']! as int: OwnedInventoryProductValue(
           productId: row['id']! as int,
+          saleSize: row['sale_size'] as int? ?? 1,
+          saleUnit: row['sale_unit'] as String?,
           hasIncompletePurchaseHistory: row['incomplete_history'] == 1,
           currentStockCostCentavos: row['stock_cost']! as int,
           potentialSalesValueCentavos: row['potential_sales']! as int,

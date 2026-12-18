@@ -127,8 +127,11 @@ class _PreviewState extends State<_Preview> {
   @override
   Widget build(BuildContext context) => Scaffold(appBar: AppBar(title: const Text('UTANG PDF')),
     body: SafeArea(child: Column(children: [
-      Wrap(spacing: 8, children: [for (final action in ['Save', 'Share', 'Print'])
-        TextButton(onPressed: busy ? null : () => perform(action), child: Text(action == 'Save' ? 'Save PDF' : action))]),
+      SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(children: [for (final action in ['Save', 'Share', 'Print'])
+          TextButton(onPressed: busy ? null : () => perform(action), child: Text(action == 'Save' ? 'Save PDF' : action))]),
+      ),
       if (busy) const LinearProgressIndicator(),
       Expanded(child: PdfPreview(build: (_) async => widget.bytes, initialPageFormat: PdfPageFormat.a4,
         allowPrinting: false, allowSharing: false, canChangePageFormat: false, canChangeOrientation: false, canDebug: false)),

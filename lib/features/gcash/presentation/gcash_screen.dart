@@ -1,3 +1,4 @@
+import 'package:tindahan_ni_embi/widgets/input_guidance.dart';
 import 'package:tindahan_ni_embi/core/theme/tablet_theme.dart';
 import 'package:tindahan_ni_embi/core/theme/phone_theme.dart';
 import 'package:flutter/material.dart';
@@ -607,6 +608,7 @@ class _GCashScreenState extends State<GCashScreen> {
                     ),
                     const SizedBox(height: 16),
                     TextField(
+                      inputFormatters: [GuidedInput.money],
                       controller: amount,
                       enabled: !busy,
                       onChanged: (_) => setDialog(() {}),
@@ -638,6 +640,7 @@ class _GCashScreenState extends State<GCashScreen> {
                     ),
                     const SizedBox(height: 16),
                     TextField(
+                      inputFormatters: [GuidedInput.reference],
                       controller: reference,
                       enabled: !busy,
                       decoration: InputDecoration(
@@ -650,7 +653,7 @@ class _GCashScreenState extends State<GCashScreen> {
                       enabled: !busy,
                       onChanged: (_) => setDialog(() => pinError = ''),
                       obscureText: true,
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      inputFormatters: [GuidedInput.pin],
                       keyboardType: TextInputType.number,
                       decoration: InputDecoration(
                         labelText: 'Owner PIN',
@@ -982,6 +985,7 @@ class _GCashScreenState extends State<GCashScreen> {
                             ),
                             const SizedBox(height: 16),
                             TextField(
+                              inputFormatters: [GuidedInput.money],
                               controller: principal,
                               onChanged: (_) => setDialog(() => error = null),
                               keyboardType:
@@ -1001,6 +1005,7 @@ class _GCashScreenState extends State<GCashScreen> {
                             ),
                             const SizedBox(height: 16),
                             TextField(
+                              inputFormatters: [GuidedInput.money],
                               controller: fee,
                               onChanged: (_) => setDialog(() => error = null),
                               onTap: () {
@@ -1090,6 +1095,7 @@ class _GCashScreenState extends State<GCashScreen> {
                               ),
                             const SizedBox(height: 16),
                             TextField(
+                              inputFormatters: [GuidedInput.reference],
                               controller: reference,
                               decoration: InputDecoration(
                                 labelText: '$wallet Reference (optional)',
@@ -1126,12 +1132,22 @@ class _GCashScreenState extends State<GCashScreen> {
                   child: Text(reviewing ? 'Back' : 'Cancel'),
                 ),
                 FilledButton(
-                  onPressed: saving || (!reviewing && shortfall > 0)
+                  onPressed: saving
                       ? null
                       : () async {
                           if (saving) return;
                           FocusScope.of(dialog).unfocus();
                           if (!reviewing) {
+                            if (shortfall > 0) {
+                              await guideInput(
+                                dialog,
+                                'Insufficient $wallet balance',
+                                'Required ${standardMoney(walletNeeded)}. You need ${standardMoney(shortfall)} more. Reduce the amount or add funds before retrying.',
+                                action: 'Edit amount',
+                                controller: principal,
+                              );
+                              return;
+                            }
                             final p = parseMoneyCentavos(principal.text),
                                 f = parseMoneyCentavos(fee.text);
                             if (p == null ||
@@ -1142,6 +1158,16 @@ class _GCashScreenState extends State<GCashScreen> {
                                 submitted = true;
                                 error = null;
                               });
+                              final badAmount = p == null || p <= 0;
+                              await guideInput(
+                                dialog,
+                                'Check $wallet service',
+                                badAmount
+                                    ? 'Enter a positive amount like 500.00.'
+                                    : 'Enter a valid fee. A deducted fee must be smaller than the amount.',
+                                action: badAmount ? 'Edit amount' : 'Edit fee',
+                                controller: badAmount ? principal : fee,
+                              );
                               return;
                             }
                             if (type == 'CASH_IN') {
@@ -1185,6 +1211,20 @@ class _GCashScreenState extends State<GCashScreen> {
                           }
                           setDialog(() => saving = true);
                           try {
+                            if (!await reviewReference(
+                              dialog,
+                              widget.services.db,
+                              widget.services.provider,
+                              reference.text,
+                            )) {
+                              if (dialog.mounted)
+                                setDialog(() {
+                                  saving = false;
+                                  reviewing = false;
+                                });
+                              return;
+                            }
+                            if (!dialog.mounted) return;
                             await widget.services.record(
                               type: type,
                               requestId: requestId,
@@ -1306,7 +1346,7 @@ class _GCashScreenState extends State<GCashScreen> {
                       enabled: !busy,
                       controller: pin,
                       obscureText: true,
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      inputFormatters: [GuidedInput.pin],
                       keyboardType: TextInputType.number,
                       decoration: const InputDecoration(labelText: 'Owner PIN'),
                     ),

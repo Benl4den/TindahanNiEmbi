@@ -10,6 +10,7 @@ import '../services/app_refresh_controller.dart';
 class PaymentRepository {
   const PaymentRepository(this._database, {this.actorRole});
   final Database _database;
+  Database get db => _database;
   final String? actorRole;
 
   Future<int> record({
@@ -54,6 +55,14 @@ class PaymentRepository {
       limit: 1,
     );
     if (customer.isEmpty) throw StateError('Customer not found.');
+    final balance =
+        (await txn.rawQuery(
+              'SELECT COALESCE(SUM(amount_change_centavos),0) balance FROM customer_ledger_entries WHERE customer_id=?',
+              [customerId],
+            )).single['balance']
+            as int;
+    if (amountCentavos > balance)
+      throw StateError('Payment exceeds the current UTANG balance.');
     final paymentId = await txn.insert('utang_payments', {
       'customer_id': customerId,
       'amount_centavos': amountCentavos,

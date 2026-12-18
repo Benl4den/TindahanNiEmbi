@@ -115,14 +115,14 @@ class _RenderEqualCardRow extends RenderBox
       child =
           (child.parentData! as ContainerBoxParentData<RenderBox>).nextSibling;
     }
-    // A second tight layout can reflow a nested Wrap/Text by a few pixels.
-    // Leave a small safety inset so equal-height cards do not overflow.
-    size = constraints.constrain(Size(constraints.maxWidth, height + 8));
+    // Keep natural heights so text changes can invalidate the row's size.
+    // Tightening the height makes each card its own relayout boundary.
+    size = constraints.constrain(Size(constraints.maxWidth, height));
     var x = 0.0;
     child = firstChild;
     while (child != null) {
       child.layout(
-        BoxConstraints.tight(Size(width, size.height)),
+        BoxConstraints(minWidth: width, maxWidth: width, minHeight: height),
         parentUsesSize: true,
       );
       final data = child.parentData! as ContainerBoxParentData<RenderBox>;

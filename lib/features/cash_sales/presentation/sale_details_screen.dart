@@ -1,3 +1,4 @@
+import 'package:tindahan_ni_embi/widgets/input_guidance.dart';
 import 'package:tindahan_ni_embi/core/theme/tablet_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -145,26 +146,11 @@ class SaleDetailsScreen extends StatelessWidget {
   }
 
   Future<void> _correct(BuildContext context, CashSaleDetails details) async {
-    final products = await repository.db.query(
-      'products',
-      where: 'is_archived=0',
-      orderBy: 'name COLLATE NOCASE',
-    );
+    final products = await repository.db.rawQuery(CorrectionLines.productsSql);
     if (!context.mounted) return;
-    final quantities = <int, int>{
-      for (final x in details.items)
-        x['product_id']! as int: x['quantity']! as int,
-    };
-    final prices = <int, int>{
-      for (final x in details.items)
-        x['product_id']! as int: x['unit_price_centavos']! as int,
-    };
-    final names = <int, String>{
-      for (final x in products) x['id']! as int: x['name']! as String,
-    };
-    for (final x in details.items) {
-      names[x['product_id']! as int] = x['product_name_snapshot']! as String;
-    }
+    final lines = CorrectionLines(details.items, products);
+    final quantities = lines.quantities;
+    final names = lines.names;
     final reason = TextEditingController(), pin = TextEditingController();
     int? addId = products.isEmpty ? null : products.first['id']! as int;
     String? error;
@@ -177,14 +163,7 @@ class SaleDetailsScreen extends StatelessWidget {
         builder: (_, set) {
           final total = quantities.entries.fold<int>(
             0,
-            (sum, e) =>
-                sum +
-                e.value *
-                    (prices[e.key] ??
-                        (products.firstWhere(
-                              (p) => p['id'] == e.key,
-                            )['selling_price_centavos']!
-                            as int)),
+            (sum, e) => sum + lines.draft(e).lineTotalCentavos(0),
           );
           return AlertDialog(
             title: const Text('Fix Sale Details'),
@@ -259,11 +238,6 @@ class SaleDetailsScreen extends StatelessWidget {
                                   (v) => v + 1,
                                   ifAbsent: () => 1,
                                 );
-                                prices[addId!] =
-                                    products.firstWhere(
-                                          (p) => p['id'] == addId,
-                                        )['selling_price_centavos']!
-                                        as int;
                               }
                             }),
                             icon: const Icon(Icons.add_circle),
@@ -290,7 +264,7 @@ class SaleDetailsScreen extends StatelessWidget {
                       controller: pin,
                       onChanged: (_) => set(() => pinError = null),
                       obscureText: true,
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      inputFormatters: [GuidedInput.pin],
                       keyboardType: TextInputType.number,
                       decoration: InputDecoration(
                         labelText: 'Owner PIN',
@@ -346,12 +320,7 @@ class SaleDetailsScreen extends StatelessWidget {
                               .correctCashSale(
                                 originalId: saleId,
                                 correctedItems: quantities.entries
-                                    .map(
-                                      (e) => UtangItemDraft(
-                                        productId: e.key,
-                                        quantity: e.value,
-                                      ),
-                                    )
+                                    .map(lines.draft)
                                     .toList(),
                                 reason: reason.text,
                                 ownerPinAuthorized: authorized,
@@ -416,7 +385,7 @@ class SaleDetailsScreen extends StatelessWidget {
                   controller: pin,
                   onChanged: (_) => set(() => pinError = null),
                   obscureText: true,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  inputFormatters: [GuidedInput.pin],
                   keyboardType: TextInputType.number,
                   decoration: InputDecoration(
                     labelText: 'Owner PIN',

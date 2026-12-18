@@ -4,6 +4,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../models/product.dart';
 import 'dashboard_repository.dart';
+import 'paid_sales_movements.dart';
 import 'product_sales_ranking.dart';
 
 class RestockItem {
@@ -299,12 +300,31 @@ class DailyClosingSnapshot {
   final DateTime closedAt;
 }
 
-enum SalesRange { today, week, month, custom }
+enum SalesRange {
+  today,
+  week,
+  month,
+  custom,
+  yesterday,
+  single;
+
+  bool get isDay => this == today || this == yesterday || this == single;
+}
+
+typedef DayComparison = ({
+  DateTime date,
+  int sales,
+  int expenses,
+  int? gross,
+  int? operating,
+});
 
 typedef SalesPoint = ({DateTime at, int cents});
 
 class PhoneSalesReport {
   const PhoneSalesReport({
+    this.yesterdayAtSameTime,
+    this.previousDay,
     required this.range,
     required this.summary,
     required this.points,
@@ -316,6 +336,14 @@ class PhoneSalesReport {
     required this.costOfSales,
   });
   final DateTime start, endExclusive;
+  final DayComparison? previousDay;
+  final int? yesterdayAtSameTime;
+  int? get operatingProfit => grossProfit == null
+      ? null
+      : grossProfit! +
+            summary.serviceFeeIncome +
+            summary.mayaServiceFeeIncome -
+            summary.operatingExpenses;
   final int? costOfSales;
   int? get grossProfit => costOfSales == null ? null : total - costOfSales!;
   final SalesRange range;
@@ -455,16 +483,6 @@ class OperationsRepository {
     return result;
   }
 
-  // Shared with Daily Closing so reversals stay in their actual posting period.
-  static const _cashMovements = '''
-      SELECT s.total_centavos amount,COALESCE(sp.payment_method_display,sp.payment_method,'CASH') method,s.occurred_at stamp
-      FROM cash_sales s LEFT JOIN sale_payments sp ON sp.cash_sale_id=s.id
-      WHERE s.status IN ('POSTED','REVERSED')
-      UNION ALL
-      SELECT -s.total_centavos,COALESCE(sp.payment_method_display,sp.payment_method,'CASH'),r.occurred_at
-      FROM transaction_reversals r JOIN cash_sales s ON s.id=r.cash_sale_id
-      LEFT JOIN sale_payments sp ON sp.cash_sale_id=s.id
-    ''';
   static const _utangMovements = '''
       SELECT total_centavos amount,occurred_at stamp FROM utang_transactions
       WHERE status IN ('POSTED','REVERSED') AND COALESCE(is_existing_balance,0)=0
@@ -481,9 +499,11 @@ class OperationsRepository {
     DateTime? customEnd,
   }) => db.transaction((tx) async {
     final local = (now ?? DateTime.now()).toLocal();
-    final hourly = range == SalesRange.today;
+    final hourly = range.isDay;
     final first = switch (range) {
       SalesRange.today => local,
+      SalesRange.yesterday => DateTime(local.year, local.month, local.day - 1),
+      SalesRange.single => customStart ?? local,
       SalesRange.week => DateTime(
         local.year,
         local.month,
@@ -492,24 +512,30 @@ class OperationsRepository {
       SalesRange.month => DateTime(local.year, local.month),
       SalesRange.custom => customStart ?? local,
     };
-    final last = range == SalesRange.custom ? customEnd ?? local : local;
+    final last = hourly
+        ? first
+        : range == SalesRange.custom
+        ? customEnd ?? local
+        : local;
     final start = DateTime(first.year, first.month, first.day);
+    final currentDay =
+        hourly && start == DateTime(local.year, local.month, local.day);
     final end = DateTime(
       last.year,
       last.month,
       last.day,
-      hourly ? local.hour + 1 : 24,
+      currentDay ? local.hour + 1 : 24,
     );
     if (!start.isBefore(end)) throw ArgumentError('Invalid sales period');
     final args = [
       start.toUtc().toIso8601String(),
       end.toUtc().toIso8601String(),
     ];
-    final summary = await _daily(tx, start, endDate: end, dashboard: true);
+    final summary = await _daily(tx, start, endDate: end);
     // SQLite rounds fractional seconds when parsing timestamps. Strip
     // fractions before grouping so 23:59:59.9999 stays on the right day.
     final rows = await tx.rawQuery('''
-          WITH paid AS ($_cashMovements), credit AS ($_utangMovements),
+          WITH paid AS ($paidSalesMovements), credit AS ($_utangMovements),
           sales AS (
             SELECT stamp,amount FROM paid WHERE method IN ('CASH','GCASH','MAYA')
             UNION ALL SELECT stamp,amount FROM credit
@@ -539,7 +565,52 @@ class OperationsRepository {
           AND l.occurred_at>=?1 AND l.occurred_at<?2
         ''', args)).single;
     final credit = counts['credit']! as int;
+    final yesterday = DateTime(start.year, start.month, start.day - 1);
+    DayComparison? previousDay;
+    if (hourly && !currentDay) {
+      final previous = await _daily(tx, yesterday, endDate: start);
+      final sales = previous.totalSales + previous.newUtang;
+      final cost = await dashboardCostOfSales(
+        tx,
+        yesterday.toUtc().toIso8601String(),
+        args.first,
+        sales,
+      );
+      final gross = cost == null ? null : sales - cost;
+      previousDay = (
+        date: yesterday,
+        sales: sales,
+        expenses: previous.operatingExpenses,
+        gross: gross,
+        operating: gross == null
+            ? null
+            : gross +
+                  previous.serviceFeeIncome +
+                  previous.mayaServiceFeeIncome -
+                  previous.operatingExpenses,
+      );
+    }
+    final prior = currentDay
+        ? Sqflite.firstIntValue(
+            await tx.rawQuery(
+              '''WITH paid AS ($paidSalesMovements), credit AS ($_utangMovements)
+      SELECT COALESCE(SUM(amount),0) FROM (
+        SELECT amount,stamp FROM paid WHERE method IN ('CASH','GCASH','MAYA')
+        UNION ALL SELECT amount,stamp FROM credit
+      ) WHERE stamp>=? AND stamp<?''',
+              [
+                yesterday.toUtc().toIso8601String(),
+                yesterday
+                    .add(local.difference(start))
+                    .toUtc()
+                    .toIso8601String(),
+              ],
+            ),
+          )
+        : null;
     return PhoneSalesReport(
+      yesterdayAtSameTime: prior,
+      previousDay: previousDay,
       range: range,
       start: start,
       endExclusive: end,
@@ -564,7 +635,6 @@ class OperationsRepository {
     DatabaseExecutor source,
     DateTime date, {
     DateTime? endDate,
-    bool dashboard = false,
   }) async {
     final local = DateTime(date.year, date.month, date.day),
         start = local.toUtc().toIso8601String(),
@@ -573,7 +643,7 @@ class OperationsRepository {
             .toIso8601String();
     Future<Map<String, Object?>> one(String sql) =>
         source.rawQuery(sql, [start, end]).then((x) => x.single);
-    final cash = await one('''WITH movements AS ($_cashMovements) SELECT
+    final cash = await one('''WITH movements AS ($paidSalesMovements) SELECT
       COALESCE(SUM(CASE WHEN method='CASH' THEN amount ELSE 0 END),0) cash_total,
       COALESCE(SUM(CASE WHEN method='GCASH' THEN amount ELSE 0 END),0) gcash_total,
       COALESCE(SUM(CASE WHEN method='MAYA' THEN amount ELSE 0 END),0) maya_total,
@@ -662,7 +732,7 @@ class OperationsRepository {
     final con = await one(
       '''WITH movements AS (
       SELECT COALESCE(a.sale_revenue_centavos,a.selling_price_centavos*a.quantity) sales,
-      a.payable_centavos payable,COALESCE(a.actual_margin_centavos,a.margin_centavos) margin,a.occurred_at stamp
+      COALESCE(a.actual_payable_centavos,a.payable_centavos) payable,COALESCE(a.actual_margin_centavos,a.margin_centavos) margin,a.occurred_at stamp
       FROM consignment_allocations a
       UNION ALL
       SELECT -COALESCE(a.sale_revenue_centavos,a.selling_price_centavos*a.quantity),
@@ -679,7 +749,6 @@ class OperationsRepository {
       start: start,
       end: end,
       limit: 5,
-      includeReversed: !dashboard,
       useSaleSnapshots: true,
     );
     return DailyClosingSummary(

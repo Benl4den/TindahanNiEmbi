@@ -1,6 +1,7 @@
 import 'package:sqflite/sqflite.dart';
 
 import 'product_sales_ranking.dart';
+import 'paid_sales_movements.dart';
 
 class SalesPeriodSummary {
   const SalesPeriodSummary(
@@ -60,27 +61,22 @@ class ReportsRepository {
   Future<SalesPeriodSummary> salesPeriods({DateTime? now}) async {
     final n = (now ?? DateTime.now()).toLocal(),
         day = DateTime(n.year, n.month, n.day),
-        week = day.subtract(Duration(days: day.weekday - 1)),
+        week = DateTime(n.year, n.month, n.day - n.weekday + 1),
         month = DateTime(n.year, n.month);
-    Future<int> total(DateTime start) => db
-        .rawQuery(
-          "SELECT COALESCE(SUM(total_centavos),0) value FROM cash_sales WHERE status='POSTED' AND occurred_at>=? AND occurred_at<?",
-          [
-            start.toUtc().toIso8601String(),
-            day.add(const Duration(days: 1)).toUtc().toIso8601String(),
-          ],
-        )
-        .then((r) => r.single['value']! as int);
     final today = await db.rawQuery(
-      '''SELECT
-      COALESCE(SUM(CASE WHEN COALESCE(sp.payment_method_display,sp.payment_method,'CASH')='CASH' THEN s.total_centavos ELSE 0 END),0) cash,
-      COALESCE(SUM(CASE WHEN COALESCE(sp.payment_method_display,sp.payment_method)='GCASH' THEN s.total_centavos ELSE 0 END),0) gcash,
-      COALESCE(SUM(CASE WHEN COALESCE(sp.payment_method_display,sp.payment_method)='MAYA' THEN s.total_centavos ELSE 0 END),0) maya
-      FROM cash_sales s LEFT JOIN sale_payments sp ON sp.cash_sale_id=s.id
-      WHERE s.status='POSTED' AND s.occurred_at>=? AND s.occurred_at<?''',
+      '''WITH movements AS ($paidSalesMovements)
+      SELECT
+        COALESCE(SUM(CASE WHEN stamp>=?1 AND method='CASH' THEN amount ELSE 0 END),0) cash,
+        COALESCE(SUM(CASE WHEN stamp>=?1 AND method='GCASH' THEN amount ELSE 0 END),0) gcash,
+        COALESCE(SUM(CASE WHEN stamp>=?1 AND method='MAYA' THEN amount ELSE 0 END),0) maya,
+        COALESCE(SUM(CASE WHEN stamp>=?2 THEN amount ELSE 0 END),0) weekly,
+        COALESCE(SUM(CASE WHEN stamp>=?3 THEN amount ELSE 0 END),0) monthly
+      FROM movements WHERE stamp>=MIN(?2,?3) AND stamp<?4''',
       [
         day.toUtc().toIso8601String(),
-        day.add(const Duration(days: 1)).toUtc().toIso8601String(),
+        week.toUtc().toIso8601String(),
+        month.toUtc().toIso8601String(),
+        DateTime(n.year, n.month, n.day + 1).toUtc().toIso8601String(),
       ],
     );
     final dailyCash = today.single['cash']! as int;
@@ -88,8 +84,8 @@ class ReportsRepository {
     final dailyMaya = today.single['maya']! as int;
     return SalesPeriodSummary(
       dailyCash + dailyGCash + dailyMaya,
-      await total(week),
-      await total(month),
+      today.single['weekly']! as int,
+      today.single['monthly']! as int,
       dailyCash: dailyCash,
       dailyGCash: dailyGCash,
       dailyMaya: dailyMaya,

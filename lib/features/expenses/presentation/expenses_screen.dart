@@ -1,3 +1,4 @@
+import 'package:tindahan_ni_embi/widgets/input_guidance.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -487,7 +488,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                     }
                   },
                   obscureText: true,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  inputFormatters: [GuidedInput.pin],
                   keyboardType: TextInputType.number,
                   decoration: InputDecoration(
                     labelText: 'Owner PIN',
@@ -699,6 +700,7 @@ class _ExpenseFormState extends State<_ExpenseForm> {
               onChanged: busy ? null : (v) => setState(() => categoryId = v!),
             ),
             TextField(
+              inputFormatters: [GuidedInput.money],
               controller: amount,
               onChanged: (_) {
                 if (submitted) setState(() {});
@@ -761,6 +763,7 @@ class _ExpenseFormState extends State<_ExpenseForm> {
               ),
             if (paymentMethod != PaymentMethod.cash)
               TextField(
+                inputFormatters: [GuidedInput.reference],
                 controller: gcashReference,
                 decoration: InputDecoration(
                   labelText: paymentMethod == PaymentMethod.maya
@@ -824,7 +827,7 @@ class _ExpenseFormState extends State<_ExpenseForm> {
                   }
                 },
                 obscureText: true,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                inputFormatters: [GuidedInput.pin],
                 keyboardType: TextInputType.number,
                 decoration: InputDecoration(
                   labelText: 'Owner PIN',
@@ -879,6 +882,7 @@ class _ExpenseFormState extends State<_ExpenseForm> {
   }
 
   Future<void> _save() async {
+    if (busy) return;
     setState(() {
       submitted = true;
       error = '';
@@ -887,6 +891,19 @@ class _ExpenseFormState extends State<_ExpenseForm> {
         descriptionError != null ||
         reasonError != null ||
         pinError != null) {
+      await guideInput(
+        context,
+        'Check the expense',
+        amountError ?? descriptionError ?? reasonError ?? pinError!,
+        controller: amountError != null
+            ? amount
+            : descriptionError != null
+            ? description
+            : reasonError != null
+            ? reason
+            : pin,
+        action: 'Fix now',
+      );
       return;
     }
     setState(() {
@@ -894,6 +911,17 @@ class _ExpenseFormState extends State<_ExpenseForm> {
       error = '';
     });
     try {
+      if (widget.original == null &&
+          !await reviewReference(
+            context,
+            widget.repository.db,
+            paymentMethod,
+            gcashReference.text,
+          )) {
+        if (mounted) setState(() => busy = false);
+        return;
+      }
+      if (!mounted) return;
       final draft = ExpenseDraft(
         categoryId: categoryId,
         amountCentavos: cents!,

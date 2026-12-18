@@ -4,6 +4,42 @@
 - Git baseline: `main` at `e534776` (UTANG PDF exports and customer layouts). The older local/uncommitted labels below describe the implementation sessions and are superseded by this Git check: app changes are committed; only `pubspec.lock` was modified before this review (test_api 0.7.14 → 0.7.12, listen removed). This review's tracker update is also uncommitted. The verified store tablet baseline remains December 6, 2026; Git commits do not establish deployment.
 - Purpose: the starting point for future work, feature tracking, and recommendations.
 
+## Change log — 2026-12-19 Dashboard typography
+
+Implemented locally, uncommitted for phone and tablet in phone_dashboard.dart and dashboard_sections.dart. Regular date labels, medium selected filter and headings, semibold sales total. Source only, no screen sizes tested or deployment.
+
+## Change log — 2026-12-19 Input and transaction guidance
+
+Implemented locally on phone and tablet, uncommitted alongside existing work. Shared input_guidance.dart rejects malformed numeric, PIN, name, contact and receipt edits as a whole and explains corrections. Forms guide users back to invalid fields. Added balance and quantity suggestions, short-cash routing to full UTANG where supported, existing debt warnings, duplicate customer/product/receipt warnings, and payment and customer repository guards. Existing customer contact values can be retained unchanged. No data migration or deployment.
+
+Warning defaults: identical consecutive paid carts within 30 seconds on the same sales screen, manual adjustments of at least half of nonzero stock and known unpaid debt aged 31+ days. Suggestions require further review. Some errors retain inline or existing confirmation flows. No barcode or counted-cash fields found for duplicate-barcode or drawer-variance checks. Source review and formatting only, no analyzer, builds, tests or device sizes checked. All flows remain unverified.
+
+## Change log — 2026-12-19 Store records checker
+
+Implemented locally, uncommitted for phone and tablet. Extended the existing owner-only Settings → Data & Maintenance → Check Store Records. DataIntegrityService uses a consistent SQLite snapshot for integrity, duplicate internal references, UTANG ledger entries, wallet postings, sales, stock and supplier checks. Corrected false flags for existing UTANG, zero-cost allocations and GCash fee options. IntegrityScreen puts flagged sections first and shows the last scan time for the open database session only. No repairs or schema changes. Source review and formatting only. No tests, screen sizes, builds, live scans or deployments. External wallet and physical stock balances require independent confirmation.
+
+## Change log — 2026-12-19 Dashboard date filters
+
+Implemented locally, uncommitted for phone and tablet. PhoneDashboard provides Today, Yesterday, This Week, This Month, Single Date and Date Range with adaptive rows, calendar and day arrows bounded by Jan 1, 2020 and today. OperationsRepository groups individual days hourly, compares past days with the previous full day and keeps today’s same-time comparison. Dashboard sections distinguish current balances, inventory and closing from historical results. Source review and Dart formatting only. No screen sizes, date boundaries or calculations tested, no builds or deployment. December 6 store installation unchanged.
+
+## Change log — 2026-12-19 Dashboard
+
+Implemented locally, uncommitted for phones and tablets. PhoneDashboard and dashboard_sections now show six shortcuts, current UTANG and 31+ day balances from loadUtangAges, conditional alerts, wallet totals and fees, and collapsible phone reports. OperationsRepository compares Today with yesterday at the same elapsed time and estimates operating profit as product gross profit plus wallet service fees less operating expenses. Missing cost keeps the estimate unavailable. Current balances and closing stay independent of the selected period. Sales and payment links open the UTANG report. Source review and formatting only, no builds, tests or screen sizes checked. Financial accuracy and interaction flows remain unverified. No deployment or schema change.
+
+## Change log — 2026-12-19 Inventory layout
+
+Implemented locally on phone and tablet in InventoryScreen and InventoryRepository. Compact owned summary with projected margin, collapsible on phones. Health counts filter owned stock and clear search. Search and sort stay pinned when height and text size allow. Product cards show estimated profit per default selling unit using package conversions. Source review only. No sizes tested, builds or deployment by request. Keyboard, enlarged text and physical layouts remain unverified.
+
+## Change log — 2026-12-19 follow-up calculations
+
+Implemented locally, uncommitted for both layouts. DashboardRepository uses owned inventory package costs. Utang aging list and details allocate by original date when known, otherwise posting time, with ledger ID breaking ties. This supersedes posting-only FIFO and can change displayed unpaid portions without changing balances. Daily Closing ranks only posted sales. ReportsRepository and OperationsRepository share paid_sales_movements.dart for paid sales and reversals on their respective posting dates. Paid totals exclude UTANG sales. Source review only, no tests, builds or screen sizes checked by request. No data changes or deployment.
+
+## Change log — 2026-12-19 calculation fixes
+
+Implemented locally, uncommitted alongside existing edits, for phone and tablet. CorrectionLines preserves separate sale rows, units and snapshot prices for UTANG and cash sales. Existing balances no longer open product correction. CorrectionRepository retains Maya method and reference. Inventory Stock In parses centavos and InventoryRepository converts base quantities for projections. Daily Closing uses actual supplier payables. Consignment product cards show sold cost and margin net of reversals, with remittances reflected at supplier level only.
+
+Source review only at user request. No sizes tested, build, historical repairs, schema change or deployment. Runtime totals and layouts remain unverified. December 6 store installation remains the baseline.
+
 ## How to read this file
 
 - **Present** means a working implementation exists in the repository; it does not promise every edge case is complete.
@@ -15,6 +51,18 @@
 This initial review used the conversation available in this thread, the current files, tests, and Git history. It cannot recover requirements from separate chats that are not present here. Add any such requirements when they become available. The code and tests are the source of truth for implemented behavior; a conversation alone is not proof that something shipped.
 
 ## Current snapshot
+
+- **Phone and tablet overflow fixes, Dec 19, 2026, local/uncommitted, verification partial** — Daily Closing reproduced seven bottom overflows (2–112 px) at 600 × 960 in widget tests. BalancedCardGrid now matches minimum heights without locking card growth. UTANG accounts use available space, stacked scrolling in constrained windows, bounded profile space on wide tablets and flexible product amounts. Adjusted list and export controls plus scrolling quantity, payment and reversal dialogs. Initial checks included 280–430 dp phones, 640 × 360 and 600 × 960 tablet. The reported UTANG overlap was not isolated to a specific widget. Earlier feature runs had outstanding failures including UTANG, Sales, onboarding and Dashboard. Runs stopped on owner request, temporary test edits removed. Final changes untested, including enlarged text, keyboard and device behavior. No deployment.
+
+- **Account actions, December 19, 2026, local/uncommitted** — Phone and tablet customer accounts use solid emerald, amber and blue buttons with bold white labels and icons. Shared 48 dp minimum height allows longer labels to wrap. Payment stays disabled for zero balances. No sizes tested or runtime checks by request.
+
+- **Mga Nangutang filters, December 19, 2026, local/uncommitted** — Resolved the single-category limitation in source. Phone and tablet lists match each unpaid FIFO portion, showing each customer once per matching filter and the matching subtotal for mixed balances. All retains unknown-date priority. Account and summary totals remain unchanged. Compact filters wrap, rows use shorter dates and wide tablets separate the date columns. No sizes tested, analyzer, builds or deployment by request. Visual fit and mixed-balance behavior await runtime verification.
+
+- **UTANG transaction details, Dec 19, 2026, local/uncommitted** — Phone and tablet sale and Existing UTANG dialogs separate historical balances from FIFO paid, remaining and current account amounts. Added payment badges, neutral totals with amber amounts, recording year and Reverse transaction wording. Compact account panels prioritize actions before secondary metrics when stacked. Original borrowing dates are optional during entry and owners can set or clear them on posted Existing UTANG. Stored as calendar dates in app_settings, they affect days unpaid only. FIFO stays in ledger order. No schema change or production installation. No tests, analysis, builds or sizes checked by request. Visual fit and date persistence remain unverified.
+
+- **Days unpaid, December 19, 2026, local/uncommitted** — Supersedes the earlier Debt age wording on phones and tablets. Customer badges show duration and unpaid-since date, or Date unknown with the recording date, or Fully paid. Filters and Outstanding balance breakdown use day ranges. FIFO and saved records are unchanged. No sizes tested or builds run by request.
+
+- **FIFO presentation, Dec 19, 2026** — Baseline `12538b6` includes the original age label and FIFO service from `6e744cc`, superseding the older uncommitted labels. New phone and tablet changes are local/uncommitted. Mga Nangutang filters the customer list by oldest unpaid age or unknown/settled status. Summary totals remain store-wide for active customers. Wide tablets have a Debt age column. Account details group remaining centavos by age and show FIFO payment status on each charge. Existing UTANG uses recording order with unknown age. No database or deployment change. No sizes, tests, analysis or builds run by request. Tablet balance panel scrolls when needed. Layout, payment reversal and correction behavior await verification.
 
 - **FIFO debt aging, implemented locally/uncommitted (2026-12-19)** — Phone and tablet Mga Nangutang rows show oldest unpaid age in calendar days (0–7 Recent, 8–30 Follow up, 31–60 Long outstanding, 61+ Needs attention) or Settled. Unpaid Existing UTANG uses recording order for allocation and shows unknown age with recorded date. `utang_aging.dart` derives age from net ledger balances and posted charges in reverse chronological order. No historical edits, schema changes or payment selection. No tests, analysis, builds or screen sizes checked by request. Historical balances, corrections, reversals, large histories and layout fit remain unverified. Production remains December 6.
 
@@ -213,6 +261,12 @@ These entries are in `3186815`. Check `git status` for any later local changes.
 
 | Date | Change | Verification / source |
 | --- | --- | --- |
+| 2026-12-19 | Adjusted shared card sizing and UTANG account, list, dialog and PDF preview layouts for both device classes. | Initial widget run exposed Daily Closing overflow. Final verification skipped by owner request. |
+| 2026-12-19 | Styled all three actions in customer_account_details_view.dart for phones and tablets. | Source only. Visual fit and enlarged text unverified. |
+| 2026-12-19 | Refined phone and tablet rows and filters in utang_accounts_layout.dart. Updated utang_flow.dart and utang_aging.dart to retain unpaid portions across ranges. | Source edits only. No runtime checks by request. |
+| 2026-12-19 | Updated both UTANG detail dialogs and the account panel. Added separate original dates through utang_repository.dart, customer_repository.dart, customer.dart and utang_aging.dart. | Source edits only for both layouts. Runtime checks pending. |
+| 2026-12-19 | Reworded UTANG list and account details for both layouts using shared DebtBand labels. | Source edits only. Tests, analyzer, builds and visual checks skipped by request. |
+| 2026-12-19 | Added age badges and filters in utang_accounts_layout.dart and remaining amounts in customer_account_details_view.dart using DebtBreakdown in utang_aging.dart. | Phone and tablet source changes only. Runtime checks skipped by request. |
 | 2026-12-19 | Added read-only FIFO aging to both customer list layouts in utang_flow.dart and utang_accounts_layout.dart. | Implementation only by request. No deployment or runtime verification. |
 | 2026-12-17 | Softened the tablet UTANG customer profile typography and spacing after the profile redesign preview. | Tablet-only source change. No tests, emulator run or build by owner request. |
 | 2026-12-17 | Applied the tablet UTANG profile arrangement with balance/actions on the left and Account History on the right. | Preserved ledger data and actions. No tests, emulator run or build by owner request. |

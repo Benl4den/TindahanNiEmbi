@@ -1,3 +1,4 @@
+import 'package:tindahan_ni_embi/widgets/input_guidance.dart';
 import 'package:tindahan_ni_embi/core/theme/phone_theme.dart';
 import 'package:flutter/material.dart';
 
@@ -52,7 +53,35 @@ class _PaymentScreenState extends State<PaymentScreen> {
   Future<void> save() async {
     if (saving) return;
     setState(() => submitted = true);
-    if (amountError != null) return;
+    if (amountError != null) {
+      final changed = await guidePayment(
+        context,
+        amount,
+        parseMoneyCentavos(amount.text),
+        widget.customer.balanceCentavos,
+      );
+      if (changed && mounted)
+        setState(() => cents = widget.customer.balanceCentavos);
+      return;
+    }
+    if (paymentMethod != PaymentMethod.cash &&
+        gcashReference.text.trim().isNotEmpty) {
+      final ref = gcashReference.text;
+      final original = (paymentMethod, cents);
+      setState(() => saving = true);
+      final approved = await reviewReference(
+        context,
+        widget.repository.db,
+        paymentMethod,
+        ref,
+      );
+      if (!mounted) return;
+      setState(() => saving = false);
+      if (!approved ||
+          ref != gcashReference.text ||
+          original != (paymentMethod, cents))
+        return;
+    }
     final confirmed = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
@@ -199,6 +228,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
                 if (paymentMethod != PaymentMethod.cash) ...[
                   const SizedBox(height: 12),
                   TextField(
+                    inputFormatters: [GuidedInput.reference],
                     controller: gcashReference,
                     decoration: InputDecoration(
                       labelText: paymentMethod == PaymentMethod.maya
@@ -210,11 +240,14 @@ class _PaymentScreenState extends State<PaymentScreen> {
                 ],
                 const SizedBox(height: 20),
                 TextField(
+                  inputFormatters: [GuidedInput.money],
                   controller: amount,
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),
-                  style: TextStyle(fontSize: PhoneTheme.isPhone(context) ? 18 : 24),
+                  style: TextStyle(
+                    fontSize: PhoneTheme.isPhone(context) ? 18 : 24,
+                  ),
                   decoration: InputDecoration(
                     labelText: 'Payment Amount',
                     prefixText: '₱ ',

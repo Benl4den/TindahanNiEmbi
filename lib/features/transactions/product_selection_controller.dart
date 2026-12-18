@@ -135,7 +135,9 @@ class ProductSelectionController {
       throw ArgumentError('Direction must be 1 or -1.');
     }
     final stepScale =
-        line.product.baseUnitCode == 'GRAM' && line.option.baseQuantity == 1000
+        (line.product.baseUnitCode == 'GRAM' ||
+                line.product.baseUnitCode == 'MILLILITER') &&
+            line.option.baseQuantity == 1000
         ? 4
         : 1;
     final scale =
@@ -211,13 +213,15 @@ class ProductSelectionController {
 }) {
   final text = input.trim();
   if (!measured) {
-    final value = int.tryParse(text);
+    final value = RegExp(r'^[0-9]{1,12}$').hasMatch(text)
+        ? int.tryParse(text)
+        : null;
     if (value == null || value <= 0) {
       throw const FormatException('Enter a whole quantity greater than zero.');
     }
     return (value: value, scale: 1);
   }
-  if (!RegExp(r'^\d+(\.\d{1,3})?$').hasMatch(text)) {
+  if (!RegExp(r'^\d{1,12}(\.\d{1,3})?$').hasMatch(text)) {
     throw const FormatException('Enter up to three decimal places.');
   }
   final parts = text.split('.'), fraction = parts.length == 1 ? '' : parts[1];

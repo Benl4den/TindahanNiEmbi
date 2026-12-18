@@ -1,3 +1,5 @@
+import 'debt_badge.dart';
+import '../../../services/utang_aging.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/formatters/display_labels.dart';
@@ -14,6 +16,7 @@ class CustomerAccountDetailsView extends StatelessWidget {
     required this.details,
     required this.currentBalanceCentavos,
     required this.outstandingCount,
+    this.debtBreakdown,
     required this.filter,
     required this.onFilterChanged,
     required this.onEditProfile,
@@ -26,6 +29,7 @@ class CustomerAccountDetailsView extends StatelessWidget {
   final CustomerDetails details;
   final int currentBalanceCentavos;
   final int outstandingCount;
+  final DebtBreakdown? debtBreakdown;
   final String filter;
   final ValueChanged<String> onFilterChanged;
   final VoidCallback onEditProfile, onRecordPayment, onNewUtang;
@@ -42,6 +46,7 @@ class CustomerAccountDetailsView extends StatelessWidget {
       if (filter == 'UTANG') return e.type.startsWith('UTANG');
       return filter == 'Payments' && e.type.startsWith('PAYMENT');
     }).toList();
+    final breakdown = debtBreakdown ?? DebtBreakdown(details);
     final balances = _balancesAfter(details.ledger);
     final groups = <String, List<CustomerLedgerEntry>>{};
     for (final entry in entries) {
@@ -50,23 +55,38 @@ class CustomerAccountDetailsView extends StatelessWidget {
           .putIfAbsent('${day.year}-${day.month}-${day.day}', () => [])
           .add(entry);
     }
-    if (!phone) {
-      final height = MediaQuery.sizeOf(context).height - kToolbarHeight - 22;
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(24, 10, 24, 12),
-        child: SizedBox(
-          height: height,
-          child: Column(
-            children: [
-              _profile(context),
-              const SizedBox(height: 6),
-              Expanded(child: _tabletColumns(context, groups, balances)),
-            ],
-          ),
-        ),
-      );
-    }
-    return ListView(
+    return SafeArea(
+      top: false,
+      bottom: !phone,
+      child: LayoutBuilder(builder: (context, space) {
+        final scale = (MediaQuery.textScalerOf(context).scale(14) / 14).clamp(1.0, double.infinity);
+        if (!phone && space.maxWidth >= 720 * scale && space.maxHeight >= 420 * scale) {
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(24, 10, 24, 12),
+            child: Column(
+              children: [
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: space.maxHeight * .32),
+                  child: SingleChildScrollView(primary: false, child: _profile(context)),
+                ),
+                const SizedBox(height: 6),
+                Expanded(child: _tabletColumns(context, groups, balances, breakdown)),
+              ],
+            ),
+          );
+        }
+        return _stackedAccount(context, phone, groups, balances, breakdown);
+      }),
+    );
+  }
+
+  Widget _stackedAccount(
+    BuildContext context,
+    bool phone,
+    Map<String, List<CustomerLedgerEntry>> groups,
+    Map<int, int> balances,
+    DebtBreakdown breakdown,
+  ) => ListView(
       padding: phone
           ? EdgeInsets.fromLTRB(
               12,
@@ -83,8 +103,9 @@ class CustomerAccountDetailsView extends StatelessWidget {
       children: [
         _profile(context),
         SizedBox(height: phone ? 10 : 20),
-        _balanceCard(context),
+        _balanceCard(context, breakdown),
         SizedBox(height: phone ? 10 : 20),
+        if (!phone) Text('Account History', style: Theme.of(context).textTheme.titleLarge),
         Wrap(
           spacing: phone ? 6 : 10,
           runSpacing: phone ? 0 : 8,
@@ -159,12 +180,12 @@ class CustomerAccountDetailsView extends StatelessWidget {
                           standardMoney(item.lineTotalCentavos),
                           style: Theme.of(context).textTheme.titleMedium,
                         );
-                        return box.maxWidth >= 560
+                        return box.maxWidth >= 560 * MediaQuery.textScalerOf(context).scale(14) / 14
                             ? Row(
                                 children: [
                                   Expanded(child: identity),
                                   const SizedBox(width: 12),
-                                  amount,
+                                  Flexible(child: amount),
                                 ],
                               )
                             : Column(
@@ -190,17 +211,16 @@ class CustomerAccountDetailsView extends StatelessWidget {
           ...groups.values.map(
             (group) => Padding(
               padding: const EdgeInsets.only(bottom: 10),
-              child: _historyCard(context, group, balances),
+              child: _historyCard(context, group, balances, breakdown),
             ),
           ),
       ],
     );
-  }
-
   Widget _tabletColumns(
     BuildContext context,
     Map<String, List<CustomerLedgerEntry>> groups,
     Map<int, int> balances,
+    DebtBreakdown breakdown,
   ) => LayoutBuilder(
     builder: (context, box) {
       final historyEntries = <Widget>[];
@@ -224,11 +244,14 @@ class CustomerAccountDetailsView extends StatelessWidget {
                     subtitle: Text(
                       '${item.quantity} ${item.option} • ${_dateTime(context, item.occurredAt.toLocal())}',
                     ),
-                    trailing: Text(
+                    trailing: ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: box.maxWidth * .22),
+                      child: Text(
                       standardMoney(item.lineTotalCentavos),
                       style: TextStyle(
                         color: context.semanticColors.utang,
                         fontWeight: FontWeight.w700,
+                      ),
                       ),
                     ),
                   ),
@@ -244,7 +267,7 @@ class CustomerAccountDetailsView extends StatelessWidget {
           groups.values.map(
             (group) => Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: _historyCard(context, group, balances),
+              child: _historyCard(context, group, balances, breakdown),
             ),
           ),
         );
@@ -273,7 +296,10 @@ class CustomerAccountDetailsView extends StatelessWidget {
       return Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(width: box.maxWidth * .32, child: _balanceCard(context)),
+          SizedBox(width: box.maxWidth * .32, child: SingleChildScrollView(
+            primary: false,
+            child: _balanceCard(context, breakdown),
+          )),
           const SizedBox(width: 18),
           Expanded(child: history),
         ],
@@ -362,10 +388,8 @@ class CustomerAccountDetailsView extends StatelessWidget {
             ),
           ],
         );
-        return box.maxWidth >= 620 ||
-                (phone &&
-                    box.maxWidth >=
-                        300 * MediaQuery.textScalerOf(context).scale(13) / 13)
+        return box.maxWidth >= (phone ? 340 : 620) *
+                MediaQuery.textScalerOf(context).scale(13) / 13
             ? Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -400,7 +424,7 @@ class CustomerAccountDetailsView extends StatelessWidget {
     ),
   );
 
-  Widget _balanceCard(BuildContext context) => _surface(
+  Widget _balanceCard(BuildContext context, DebtBreakdown breakdown) => _surface(
     context,
     Padding(
               padding: EdgeInsets.all(isCustomerPhone(context) ? 12 : 12),
@@ -430,190 +454,93 @@ class CustomerAccountDetailsView extends StatelessWidget {
                   ),
                 ),
               ),
-              SizedBox(height: phone ? 8 : 8),
-              LayoutBuilder(
-                builder: (context, metricsBox) {
-                  final values = [
-                    (
-                      'Outstanding UTANG',
-                      '$outstandingCount ${outstandingCount == 1 ? 'transaction' : 'transactions'}',
-                    ),
-                    ('Last UTANG', _lastDate(context, 'UTANG')),
-                    ('Last Payment', _lastDate(context, 'PAYMENT')),
-                  ];
-                  if (phone) {
-                    final text = Theme.of(context).textTheme;
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        for (final (label, value) in values)
-                          Padding(
-                            padding: EdgeInsets.symmetric(
-                              vertical: phone ? 3 : 1,
-                            ),
-                            child: Wrap(
-                              alignment: WrapAlignment.spaceBetween,
-                              spacing: 8,
-                              children: [
-                                Text(label, style: text.bodySmall),
-                                Text(value, style: text.titleSmall),
-                              ],
-                            ),
-                          ),
-                      ],
-                    );
-                  }
-                  final metrics = [
-                    for (final (label, value) in values)
-                      _metric(context, label, value),
-                  ];
-                  return metricsBox.maxWidth >= 620
-                      ? Row(
-                          children: [
-                            for (var i = 0; i < metrics.length; i++) ...[
-                              if (i > 0)
-                                Container(
-                                  height: 42,
-                                  width: 1,
-                                  margin: const EdgeInsets.symmetric(
-                                    horizontal: 22,
-                                  ),
-                                  color: Theme.of(context)
-                                      .colorScheme
-                                      .outlineVariant,
-                                ),
-                              Expanded(child: metrics[i]),
-                            ],
-                          ],
-                        )
-                      : Wrap(
-                          spacing: 26,
-                          runSpacing: 14,
-                          children: metrics
-                              .map(
-                                (m) => SizedBox(
-                                  width: metricsBox.maxWidth >= 420
-                                      ? 175
-                                      : metricsBox.maxWidth,
-                                  child: m,
-                                ),
-                              )
-                              .toList(),
-                        );
-                },
-              ),
             ],
           );
+          final summary = Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (currentBalanceCentavos > 0 && currentBalanceCentavos == details.customer.balanceCentavos) ...[
+                const SizedBox(height: 10),
+                Text('Outstanding balance breakdown', style: Theme.of(context).textTheme.titleSmall),
+                for (final band in DebtBand.values)
+                  if (breakdown.totals.containsKey(band))
+                    Padding(
+                      padding: const EdgeInsets.only(top: 5),
+                      child: Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 6,
+                        children: [
+                          DebtBadge(band.label, band),
+                          Text(standardMoney(breakdown.totals[band]!), style: Theme.of(context).textTheme.titleSmall),
+                        ],
+                      ),
+                    ),
+                const Divider(height: 18),
+              ],
+              const SizedBox(height: 8),
+              for (final (label, value) in [
+                ('Outstanding UTANG', '$outstandingCount ${outstandingCount == 1 ? 'transaction' : 'transactions'}'),
+                ('Last UTANG', _lastDate(context, 'UTANG')),
+                ('Last Payment', _lastDate(context, 'PAYMENT')),
+              ])
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 3),
+                  child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    spacing: 8,
+                    children: [
+                      Text(label, style: Theme.of(context).textTheme.bodySmall),
+                      Text(value, style: Theme.of(context).textTheme.titleSmall),
+                    ],
+                  ),
+                ),
+            ],
+          );
+          Widget action(String label, IconData icon, Color color, VoidCallback? onTap) =>
+              FilledButton.icon(
+                onPressed: onTap,
+                style: FilledButton.styleFrom(
+                  backgroundColor: color,
+                  foregroundColor: Colors.white,
+                  iconColor: Colors.white,
+                  minimumSize: const Size(0, 48),
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                  textStyle: TextStyle(
+                    fontSize: phone ? 14 : 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                icon: Icon(icon, size: 20),
+                label: Text(label, textAlign: TextAlign.center),
+              );
+
+          final sale = action('New UTANG Sale', Icons.add,
+              const Color(0xffb45309), onNewUtang);
+          final existing = onAddExisting == null
+              ? null
+              : action('Add Existing UTANG Amount', Icons.receipt_long_outlined,
+                  const Color(0xff2563eb), onAddExisting);
           final actions = Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              SizedBox(
-                height: phone ? null : 40,
-                child: FilledButton.icon(
-                  style: phone
-                      ? null
-                      : FilledButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(horizontal: 6),
-                          textStyle: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                  onPressed: currentBalanceCentavos > 0
-                      ? onRecordPayment
-                      : null,
-                  icon: const Icon(Icons.payments_outlined),
-                  label: const Text('Record Payment'),
-                ),
-              ),
-              SizedBox(height: phone ? 2 : 4),
-              if (actionWidth >= 540)
+              action('Record Payment', Icons.payments_outlined,
+                  const Color(0xff087f52),
+                  currentBalanceCentavos > 0 ? onRecordPayment : null),
+              const SizedBox(height: 6),
+              if (actionWidth >= 540 && existing != null)
                 Row(
                   children: [
-                    Expanded(
-                      child: SizedBox(
-                        height: phone ? null : 38,
-                        child: OutlinedButton.icon(
-                          style: phone
-                              ? null
-                              : OutlinedButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 4,
-                                  ),
-                                  textStyle: const TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                          onPressed: onNewUtang,
-                          icon: const Icon(Icons.add),
-                          label: const Text('New UTANG Sale'),
-                        ),
-                      ),
-                    ),
-                    if (onAddExisting != null) ...[
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: SizedBox(
-                          height: phone ? null : 38,
-                          child: OutlinedButton.icon(
-                            style: phone
-                                ? null
-                                : OutlinedButton.styleFrom(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 4,
-                                    ),
-                                    textStyle: const TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                            onPressed: onAddExisting,
-                            icon: const Icon(Icons.receipt_long_outlined),
-                            label: const Text('Add Existing UTANG Amount'),
-                          ),
-                        ),
-                      ),
-                    ],
+                    Expanded(child: sale),
+                    const SizedBox(width: 10),
+                    Expanded(child: existing),
                   ],
                 )
               else ...[
-                SizedBox(
-                  height: phone ? null : 38,
-                  child: OutlinedButton.icon(
-                    style: phone
-                        ? null
-                        : OutlinedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(horizontal: 4),
-                            textStyle: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                    onPressed: onNewUtang,
-                    icon: const Icon(Icons.add),
-                    label: const Text('New UTANG Sale'),
-                  ),
-                ),
-                if (onAddExisting != null) ...[
-                  SizedBox(height: phone ? 2 : 4),
-                  SizedBox(
-                    height: phone ? null : 38,
-                    child: OutlinedButton.icon(
-                      style: phone
-                          ? null
-                          : OutlinedButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(horizontal: 4),
-                              textStyle: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                      onPressed: onAddExisting,
-                      icon: const Icon(Icons.receipt_long_outlined),
-                      label: const Text('Add Existing UTANG Amount'),
-                    ),
-                  ),
+                sale,
+                if (existing != null) ...[
+                  const SizedBox(height: 6),
+                  existing,
                 ],
               ],
             ],
@@ -622,7 +549,10 @@ class CustomerAccountDetailsView extends StatelessWidget {
               ? Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    Expanded(flex: 3, child: financial),
+                    Expanded(flex: 3, child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [financial, summary],
+                    )),
                     const SizedBox(width: 28),
                     Expanded(flex: 2, child: actions),
                   ],
@@ -631,8 +561,9 @@ class CustomerAccountDetailsView extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     financial,
-                    SizedBox(height: phone ? 8 : 14),
+                    const SizedBox(height: 8),
                     actions,
+                    summary,
                   ],
                 );
         },
@@ -665,6 +596,7 @@ class CustomerAccountDetailsView extends StatelessWidget {
     BuildContext context,
     List<CustomerLedgerEntry> group,
     Map<int, int> balances,
+    DebtBreakdown breakdown,
   ) {
     final date = group.first.occurredAt.toLocal();
     return _surface(
@@ -711,7 +643,7 @@ class CustomerAccountDetailsView extends StatelessWidget {
                   height: 1,
                   color: Theme.of(context).colorScheme.outlineVariant,
                 ),
-              _entryRow(context, group[i], balances[group[i].id] ?? 0),
+              _entryRow(context, group[i], balances[group[i].id] ?? 0, breakdown),
             ],
           ],
         ),
@@ -723,6 +655,7 @@ class CustomerAccountDetailsView extends StatelessWidget {
     BuildContext context,
     CustomerLedgerEntry entry,
     int balanceAfter,
+    DebtBreakdown breakdown,
   ) {
     final isUtang = entry.type.startsWith('UTANG');
     final isReversal = entry.type.endsWith('REVERSAL');
@@ -779,6 +712,8 @@ class CustomerAccountDetailsView extends StatelessWidget {
     final canView = isUtang
         ? entry.type == 'UTANG' && entry.utangTransactionId != null
         : entry.type == 'PAYMENT' && entry.paymentId != null;
+    final due = breakdown.remaining[entry.id];
+    final days = breakdown.days(entry);
     final info = Row(
       children: [
         _icon(
@@ -806,6 +741,21 @@ class CustomerAccountDetailsView extends StatelessWidget {
                     ? TextOverflow.ellipsis
                     : null,
               ),
+              if (entry.type == 'UTANG' && currentBalanceCentavos == details.customer.balanceCentavos) ...[
+                const SizedBox(height: 6),
+                Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                  if (due == null)
+                    const DebtBadge('Reversed', null)
+                  else ...[
+                    DebtBadge(due == 0 ? DebtBand.settled.label : due < entry.amountCentavos ? 'Partially paid' : 'Unpaid',
+                        due == 0 ? DebtBand.settled : DebtBand.fromDays(days)),
+                    Text('Remaining ${standardMoney(due)}', style: Theme.of(context).textTheme.titleSmall),
+                    if (due > 0)
+                      Text(days == null ? DebtBand.unknown.label : days == 0 ? 'Today' : DebtBand.duration(days),
+                          style: Theme.of(context).textTheme.bodySmall),
+                  ],
+                ]),
+              ],
             ],
           ),
         ),
@@ -830,7 +780,7 @@ class CustomerAccountDetailsView extends StatelessWidget {
       ),
       child: LayoutBuilder(
         builder: (context, box) {
-          if (box.maxWidth >= 900) {
+          if (box.maxWidth >= 900 * MediaQuery.textScalerOf(context).scale(14) / 14) {
             return Row(
               children: [
                 Expanded(flex: 5, child: info),

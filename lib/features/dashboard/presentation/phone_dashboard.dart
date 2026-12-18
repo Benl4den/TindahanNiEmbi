@@ -1,4 +1,5 @@
 import '../../../services/utang_export_service.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -20,6 +21,15 @@ import '../../operations/presentation/daily_closing_screen.dart';
 import '../../reports/presentation/reports_screen.dart';
 import '../../shell/app_destination.dart';
 import 'sales_trend_chart.dart';
+import '../../../services/utang_aging.dart';
+import '../../../models/customer.dart';
+import '../../../repositories/customer_repository.dart';
+import '../../../repositories/payment_repository.dart';
+import '../../../repositories/product_repository.dart';
+import '../../../repositories/utang_repository.dart';
+import '../../../repositories/reversal_repository.dart';
+import '../../utang/presentation/utang_flow.dart';
+import '../../payments/presentation/payment_screen.dart';
 
 part 'dashboard_sections.dart';
 
@@ -48,6 +58,7 @@ class PhoneDashboard extends StatefulWidget {
 }
 
 typedef _Overview = ({
+  Map<int, AccountAges> debts,
   StoreProfile profile,
   OwnedInventoryHealth stock,
   PhoneSalesReport report,
@@ -107,7 +118,7 @@ class _PhoneDashboardState extends State<PhoneDashboard>
       now.year,
       now.month,
       now.day,
-      range == SalesRange.today ? now.hour + 1 : 24,
+      range.isDay ? now.hour + 1 : 24,
     );
     boundary = Timer(next.difference(now), _refresh);
     final db = widget.database;
@@ -122,6 +133,7 @@ class _PhoneDashboardState extends State<PhoneDashboard>
         balances,
         closing,
         activity,
+        debts,
       ) = await (
         cached == null ? settings.storeProfile : Future.value(cached.profile),
         cached == null
@@ -141,10 +153,12 @@ class _PhoneDashboardState extends State<PhoneDashboard>
         cached == null
             ? TransactionHistoryRepository(db).recent(limit: 4)
             : Future.value(cached.activity),
+        cached == null ? loadUtangAges(db) : Future.value(cached.debts),
       ).wait;
       if (!mounted || revision != request) return;
       setState(() {
         overview = (
+          debts: debts,
           profile: profile,
           stock: stock,
           report: report,
@@ -163,7 +177,18 @@ class _PhoneDashboardState extends State<PhoneDashboard>
 
   Future<void> _selectRange(SalesRange next) async {
     DateTimeRange? picked;
-    if (next == SalesRange.custom) {
+    if (next == SalesRange.single) {
+      final day = await showDatePicker(
+        context: context,
+        helpText: 'Select a date',
+        confirmText: 'Apply',
+        initialDate: dates?.start ?? overview?.report.start ?? DateTime.now(),
+        firstDate: DateTime(2020),
+        lastDate: DateTime.now(),
+      );
+      if (!mounted || day == null) return;
+      picked = DateTimeRange(start: day, end: day);
+    } else if (next == SalesRange.custom) {
       picked = await showDateRangePicker(
         context: context,
         firstDate: DateTime(2020),
@@ -172,6 +197,10 @@ class _PhoneDashboardState extends State<PhoneDashboard>
       );
       if (!mounted || picked == null) return;
     }
+    await _applyRange(next, picked);
+  }
+
+  Future<void> _applyRange(SalesRange next, DateTimeRange? picked) async {
     if (range == next && picked == dates) return;
     setState(() {
       range = next;
@@ -181,11 +210,192 @@ class _PhoneDashboardState extends State<PhoneDashboard>
     await _load(periodOnly: true);
   }
 
+  Widget _dayNavigation(DateTime day) {
+    final today = DateUtils.dateOnly(DateTime.now());
+    void move(int offset) {
+      final target = DateTime(day.year, day.month, day.day + offset);
+      if (target.isAfter(today) || target.isBefore(DateTime(2020))) return;
+      if (target == today) {
+        _applyRange(SalesRange.today, null);
+      } else {
+        _applyRange(
+          SalesRange.single,
+          DateTimeRange(start: target, end: target),
+        );
+      }
+    }
+
+    return Row(
+      children: [
+        IconButton(
+          tooltip: 'Previous day',
+          icon: const Icon(Icons.chevron_left),
+          onPressed: day.isAfter(DateTime(2020)) ? () => move(-1) : null,
+        ),
+        Expanded(
+          child: TextButton.icon(
+            onPressed: () => _selectRange(SalesRange.single),
+            icon: const Icon(Icons.calendar_today_outlined, size: 18),
+            label: Text(
+              MaterialLocalizations.of(context).formatFullDate(day),
+              style: const TextStyle(fontWeight: FontWeight.w400),
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ),
+        IconButton(
+          tooltip: 'Next day',
+          icon: const Icon(Icons.chevron_right),
+          onPressed: day.isBefore(today) ? () => move(1) : null,
+        ),
+      ],
+    );
+  }
+
+  Future<void> _chooseAccount(String kind) async {
+    final db = widget.database;
+    final customers = SqliteCustomerRepository(db);
+    final products = SqliteProductRepository(db);
+    final payments = PaymentRepository(db, actorRole: 'OWNER');
+    final credit = UtangRepository(db, actorRole: 'OWNER');
+    final now = DateTime.now();
+    final debts = overview!.debts;
+    final list = customers.searchActive();
+    var query = '';
+    final customer = await showModalBottomSheet<Customer>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheet) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(sheet).bottom),
+        child: FractionallySizedBox(
+          heightFactor: .85,
+          child: StatefulBuilder(
+            builder: (context, update) => Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: TextField(
+                    decoration: InputDecoration(
+                      prefixIcon: const Icon(Icons.search),
+                      labelText: switch (kind) {
+                        'utang' => 'New UTANG · Select customer',
+                        'payment' => 'Record payment · Select customer',
+                        'late' => 'Unpaid for 31+ days',
+                        _ => 'Customers with balances',
+                      },
+                    ),
+                    onChanged: (v) =>
+                        update(() => query = v.trim().toLowerCase()),
+                  ),
+                ),
+                Expanded(
+                  child: FutureBuilder<List<Customer>>(
+                    future: list,
+                    builder: (_, snapshot) {
+                      if (snapshot.hasError)
+                        return const Center(
+                          child: Text('Could not load customers.'),
+                        );
+                      if (!snapshot.hasData)
+                        return const Center(child: CircularProgressIndicator());
+                      final matches = snapshot.data!
+                          .where(
+                            (c) =>
+                                (kind == 'utang' || c.balanceCentavos > 0) &&
+                                (kind != 'late' ||
+                                    _late(debts[c.id], now) > 0) &&
+                                '${c.fullName} ${c.nickname ?? ''}'
+                                    .toLowerCase()
+                                    .contains(query),
+                          )
+                          .toList();
+                      if (matches.isEmpty)
+                        return Center(
+                          child: TextButton(
+                            onPressed: () {
+                              Navigator.pop(sheet);
+                              widget.navigate(AppDestination.utang);
+                            },
+                            child: const Text(
+                              'No matches · Open customer list',
+                            ),
+                          ),
+                        );
+                      return ListView.builder(
+                        itemCount: matches.length,
+                        itemBuilder: (_, i) {
+                          final c = matches[i];
+                          return ListTile(
+                            title: Text(c.fullName),
+                            subtitle: hidden
+                                ? null
+                                : Text(
+                                    kind == 'late'
+                                        ? '31+ days · ${standardMoney(_late(debts[c.id], now))}'
+                                        : 'Balance · ${standardMoney(c.balanceCentavos)}',
+                                  ),
+                            onTap: () => Navigator.pop(sheet, c),
+                          );
+                        },
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (!mounted || customer == null) return;
+    if (kind == 'payment') {
+      await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => Dialog(
+          insetPadding: const EdgeInsets.all(16),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 620, maxHeight: 620),
+            child: PaymentScreen(customer: customer, repository: payments),
+          ),
+        ),
+      );
+    } else {
+      final items = kind == 'utang' ? await products.searchActive() : null;
+      if (!mounted) return;
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => items != null
+              ? UtangProductsScreen(
+                  customer: customer,
+                  products: items,
+                  customers: customers,
+                  utang: credit,
+                )
+              : CustomerUtangScreen(
+                  customerId: customer.id,
+                  customers: customers,
+                  products: products,
+                  utang: credit,
+                  payments: payments,
+                  reversals: ReversalRepository(db),
+                ),
+        ),
+      );
+    }
+    if (mounted) _refresh();
+  }
+
   Future<void> _openClosing() async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => DailyClosingScreen(
-          exportService: UtangExportService(widget.database, actorRole: 'OWNER'),
+          exportService: UtangExportService(
+            widget.database,
+            actorRole: 'OWNER',
+          ),
           repository: OperationsRepository(widget.database),
         ),
       ),
@@ -291,7 +501,7 @@ class _PhoneDashboardState extends State<PhoneDashboard>
     final ready = data.report.range == range && data.dates == dates;
     final heading = Theme.of(context).textTheme.titleLarge?.copyWith(
       fontSize: widget.tabletLayout ? 21 : 19,
-      fontWeight: FontWeight.w700,
+      fontWeight: FontWeight.w500,
     );
     void openDetail(_Detail detail) =>
         _showReport(context, widget.database, data, detail);
@@ -312,6 +522,7 @@ class _PhoneDashboardState extends State<PhoneDashboard>
         Text('Quick Actions', style: heading),
         SizedBox(height: tight ? 8 : 12),
         _QuickActions(
+          customerAction: (id) => _chooseAccount(id),
           navigate: (target) {
             if (target == AppDestination.dailyClosing) {
               _openClosing();
@@ -328,7 +539,9 @@ class _PhoneDashboardState extends State<PhoneDashboard>
         _header(context, data.profile),
         SizedBox(height: tight ? 8 : 14),
         _PeriodSelector(range: range, onChange: _selectRange),
-        if (dates != null)
+        if (range.isDay && ready)
+          _dayNavigation(data.report.start)
+        else if (!range.isDay && dates != null)
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Text(
@@ -351,30 +564,33 @@ class _PhoneDashboardState extends State<PhoneDashboard>
           actions,
         ],
         SizedBox(height: tight ? 4 : 10),
-        InkWell(
-          borderRadius: BorderRadius.circular(14),
-          onTap: () => widget.navigate(AppDestination.inventory),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 48),
-                child: Row(
-                  children: [
-                    Expanded(child: Text('Inventory Summary', style: heading)),
-                    const Tooltip(
-                      message: 'Open Inventory',
-                      child: Icon(Icons.chevron_right_rounded, size: 26),
-                    ),
-                  ],
-                ),
-              ),
-              _StockSummary(stock: data.stock),
-            ],
-          ),
-        ),
         if (ready)
           _ReportSections(
+            inventory: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () => widget.navigate(AppDestination.inventory),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 48),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text('Current Inventory', style: heading),
+                        ),
+                        const Tooltip(
+                          message: 'Open Inventory',
+                          child: Icon(Icons.chevron_right_rounded, size: 26),
+                        ),
+                      ],
+                    ),
+                  ),
+                  _StockSummary(stock: data.stock),
+                ],
+              ),
+            ),
+            accounts: (kind) => _chooseAccount(kind),
             data: data,
             hidden: hidden,
             twoColumns: twoColumns,
@@ -442,7 +658,7 @@ class _PhoneDashboardState extends State<PhoneDashboard>
                 style: theme.textTheme.titleLarge?.copyWith(
                   fontFamily: 'Inter',
                   fontSize: 20,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w500,
                   letterSpacing: -.45,
                 ),
               ),
@@ -483,24 +699,34 @@ class _PeriodSelector extends StatelessWidget {
     final accent = PhoneTheme.accent(theme);
     return LayoutBuilder(
       builder: (context, box) {
+        const labels = {
+          SalesRange.today: 'Today',
+          SalesRange.yesterday: 'Yesterday',
+          SalesRange.week: 'This Week',
+          SalesRange.month: 'This Month',
+          SalesRange.single: 'Single Date',
+          SalesRange.custom: 'Date Range',
+        };
+        final unit = MediaQuery.textScalerOf(context).scale(14) * 7.3;
         final columns =
-            box.maxWidth >= MediaQuery.textScalerOf(context).scale(13) * 24
-            ? 4
+            !PhoneTheme.isPhone(context) && box.maxWidth >= unit * 6 + 4
+            ? 6
+            : box.maxWidth >= unit * 3 + 4
+            ? 3
             : 2;
         return DecoratedBox(
           decoration: BoxDecoration(
             color: colors.surfaceContainer,
-            borderRadius: BorderRadius.circular(columns == 4 ? 30 : 18),
+            borderRadius: BorderRadius.circular(columns == 6 ? 30 : 18),
           ),
           child: Padding(
             padding: const EdgeInsets.all(2),
             child: Column(
               children: [
-                for (var i = 0; i < SalesRange.values.length; i += columns)
+                for (var i = 0; i < labels.length; i += columns)
                   Row(
                     children: [
-                      for (final period
-                          in SalesRange.values.skip(i).take(columns))
+                      for (final period in labels.keys.skip(i).take(columns))
                         Expanded(
                           child: Semantics(
                             selected: period == range,
@@ -523,15 +749,12 @@ class _PeriodSelector extends StatelessWidget {
                                   shape: const StadiumBorder(),
                                 ),
                                 child: Text(
-                                  const [
-                                    'Today',
-                                    'This Week',
-                                    'This Month',
-                                    'Custom Date',
-                                  ][period.index],
+                                  labels[period]!,
                                   textAlign: TextAlign.center,
                                   style: theme.textTheme.labelLarge?.copyWith(
-                                    fontWeight: FontWeight.w700,
+                                    fontWeight: range == period
+                                        ? FontWeight.w500
+                                        : FontWeight.w400,
                                     color: range != period
                                         ? colors.onSurface
                                         : theme.brightness == Brightness.dark
@@ -555,7 +778,8 @@ class _PeriodSelector extends StatelessWidget {
 }
 
 class _QuickActions extends StatelessWidget {
-  const _QuickActions({required this.navigate});
+  const _QuickActions({required this.navigate, required this.customerAction});
+  final ValueChanged<String> customerAction;
   final ValueChanged<AppDestination> navigate;
   @override
   Widget build(BuildContext context) {
@@ -569,6 +793,13 @@ class _QuickActions extends StatelessWidget {
         Icons.shopping_cart_outlined,
         AppDestination.sales,
       ),
+      ('utang', 'New UTANG', Icons.person_add_alt, AppDestination.utang),
+      (
+        'payment',
+        'Record Payment',
+        Icons.payments_outlined,
+        AppDestination.utang,
+      ),
       (
         'expense',
         'Add Expense',
@@ -576,10 +807,10 @@ class _QuickActions extends StatelessWidget {
         AppDestination.expenses,
       ),
       (
-        'consignment',
-        'Receive Consignment',
+        'stock',
+        'Receive Stock',
         Icons.inventory_2_outlined,
-        AppDestination.consignment,
+        AppDestination.restock,
       ),
       (
         'closing',
@@ -593,7 +824,7 @@ class _QuickActions extends StatelessWidget {
         final size = _shortScreen(context) ? 48.0 : 54.0;
         final columns =
             box.maxWidth >= MediaQuery.textScalerOf(context).scale(12) * 27
-            ? 4
+            ? 3
             : 2;
         return Wrap(
           runSpacing: 12,
@@ -603,7 +834,9 @@ class _QuickActions extends StatelessWidget {
                 width: box.maxWidth / columns,
                 child: InkWell(
                   key: ValueKey('phone-quick-$id'),
-                  onTap: () => navigate(target),
+                  onTap: () => target == AppDestination.utang
+                      ? customerAction(id)
+                      : navigate(target),
                   borderRadius: BorderRadius.circular(14),
                   child: Column(
                     children: [
@@ -634,7 +867,7 @@ class _QuickActions extends StatelessWidget {
                           fontFamily: 'Inter',
                           fontSize: 12,
                           color: theme.colorScheme.onSurface,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: FontWeight.w400,
                           letterSpacing: -.2,
                         ),
                       ),
@@ -701,7 +934,7 @@ class _StockSummary extends StatelessWidget {
                   fontFamily: 'Inter',
                   fontSize: stacked ? 20 : 28,
                   height: 1.1,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w600,
                   color: color,
                 ),
               );
@@ -774,11 +1007,19 @@ class _FinancialCard extends StatelessWidget {
   static const _line = Color(0x50FFFFFF);
   static const _metricStyle = TextStyle(
     fontFamily: 'Inter',
-    fontWeight: FontWeight.w700,
+    fontWeight: FontWeight.w500,
     fontSize: 18,
     color: Colors.white,
     letterSpacing: -.35,
   );
+  String _comparison(int previous) {
+    final delta = report.total - previous;
+    final change = previous > 0
+        ? '${delta > 0 ? '+' : ''}${(100 * delta / previous).toStringAsFixed(1)}%'
+        : '${delta > 0 ? '+' : ''}${standardMoney(delta)}';
+    return 'Yesterday by this time  ${standardMoney(previous)}  •  Change $change';
+  }
+
   String amount(int cents) => hidden ? '₱••••••' : standardMoney(cents);
   String count(int n, String noun) => '$n $noun${n == 1 ? '' : 's'}';
 
@@ -821,7 +1062,7 @@ class _FinancialCard extends StatelessWidget {
             final style = TextStyle(
               fontFamily: 'Inter',
               fontSize: box.maxWidth < 330 ? 30 : 33,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w600,
               letterSpacing: -.8,
               height: 1.15,
               color: Colors.white,
@@ -845,7 +1086,7 @@ class _FinancialCard extends StatelessWidget {
                           style: TextStyle(
                             fontFamily: 'Inter',
                             color: Colors.white,
-                            fontWeight: FontWeight.w600,
+                            fontWeight: FontWeight.w400,
                             fontSize: 16,
                           ),
                         ),
@@ -890,7 +1131,7 @@ class _FinancialCard extends StatelessWidget {
                   ? null
                   : SalesTrendChart(
                       points: report.points,
-                      hourly: report.range == SalesRange.today,
+                      hourly: report.range.isDay,
                     ),
             );
             return Column(
@@ -920,6 +1161,16 @@ class _FinancialCard extends StatelessWidget {
                   thickness: 1,
                 ),
                 _metrics(context, box.maxWidth),
+                if (!hidden && report.previousDay != null)
+                  _historicalComparison(context, report.previousDay!),
+                if (!hidden && report.yesterdayAtSameTime != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: Text(
+                      _comparison(report.yesterdayAtSameTime!),
+                      style: const TextStyle(color: Colors.white, fontSize: 13),
+                    ),
+                  ),
               ],
             );
           },
@@ -928,29 +1179,90 @@ class _FinancialCard extends StatelessWidget {
     );
   }
 
+  Widget _historicalComparison(BuildContext context, DayComparison prior) {
+    final delta = report.total - prior.sales;
+    final change = prior.sales > 0
+        ? '${delta > 0 ? '+' : ''}${(100 * delta / prior.sales).toStringAsFixed(1)}%'
+        : '${delta > 0 ? '+' : ''}${standardMoney(delta)}';
+    String value(int? cents) =>
+        cents == null ? 'Unavailable' : standardMoney(cents);
+    final label = MaterialLocalizations.of(context).formatMediumDate;
+    return Theme(
+      data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+      child: ExpansionTile(
+        tilePadding: EdgeInsets.zero,
+        iconColor: Colors.white,
+        collapsedIconColor: Colors.white,
+        title: Text(
+          'Sales vs ${label(prior.date)}  •  $change',
+          style: const TextStyle(color: Colors.white, fontSize: 13),
+        ),
+        children: [
+          for (final row in [
+            ('Sales', report.total, prior.sales),
+            ('Est. gross profit', report.grossProfit, prior.gross),
+            ('Expenses', report.summary.operatingExpenses, prior.expenses),
+            ('Est. operating profit', report.operatingProfit, prior.operating),
+          ])
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    row.$1,
+                    style: const TextStyle(
+                      color: _mint,
+                      fontWeight: FontWeight.w400,
+                    ),
+                  ),
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    spacing: 12,
+                    children: [
+                      Text(
+                        '${label(report.start)}  ${value(row.$2)}',
+                        style: const TextStyle(color: Colors.white),
+                      ),
+                      Text(
+                        '${label(prior.date)}  ${value(row.$3)}',
+                        style: const TextStyle(color: _muted),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _metrics(BuildContext context, double width) {
     final summary = report.summary;
+    String estimate(int? n) => hidden
+        ? '₱••••••'
+        : n == null
+        ? 'Unavailable'
+        : amount(n);
     final metrics = [
       (
-        _Detail.gcash,
-        'GCash Fees',
-        amount(summary.serviceFeeIncome),
-        count(
-          summary.cashInServiceCount + summary.cashOutServiceCount,
-          'service',
-        ),
-      ),
-      (
-        _Detail.utang,
-        'New UTANG',
-        amount(report.utangAdded),
-        count(report.utangCount, 'transaction'),
+        _Detail.financial,
+        'Gross profit',
+        estimate(report.grossProfit),
+        'Estimated',
       ),
       (
         _Detail.expenses,
         'Expenses',
         amount(summary.operatingExpenses),
         count(summary.expenseCount ?? 0, 'expense'),
+      ),
+      (
+        _Detail.financial,
+        'Operating profit',
+        estimate(report.operatingProfit),
+        'Est. incl. fees',
       ),
     ];
     final stacked =
@@ -966,12 +1278,17 @@ class _FinancialCard extends StatelessWidget {
           fontFamily: 'Inter',
           fontSize: 13,
           color: Colors.white,
-          fontWeight: FontWeight.w600,
+          fontWeight: FontWeight.w400,
         ),
       );
       final money = FittedBox(
         fit: BoxFit.scaleDown,
-        child: Text(value, style: _metricStyle),
+        child: Text(
+          value,
+          style: _metricStyle.copyWith(
+            color: i == 1 ? const Color(0xFFFFD19C) : _mint,
+          ),
+        ),
       );
       final detail = Text(
         caption,
@@ -982,7 +1299,7 @@ class _FinancialCard extends StatelessWidget {
         ),
       );
       return GestureDetector(
-        key: ValueKey('phone-metric-${id.name}'),
+        key: ValueKey('phone-metric-${id.name}-$i'),
         behavior: HitTestBehavior.opaque,
         onTap: () => openDetail(id),
         child: stacked

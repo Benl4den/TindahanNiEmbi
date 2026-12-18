@@ -1,3 +1,5 @@
+import 'package:tindahan_ni_embi/widgets/input_guidance.dart';
+
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -98,7 +100,8 @@ class _State extends State<CashSaleScreen> {
 
   // Embedded Sales gets its device layout from the shell before navigation
   // takes space. Only catalog density depends on the remaining workspace.
-  bool get _phoneLayout => widget.embedded ? widget.phoneShell : _compactCatalog;
+  bool get _phoneLayout =>
+      widget.embedded ? widget.phoneShell : _compactCatalog;
 
   bool get _compactCatalog {
     final size = MediaQuery.sizeOf(context);
@@ -156,10 +159,11 @@ class _State extends State<CashSaleScreen> {
     try {
       setState(change);
     } on StateError {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Not enough stock available for this sale.'),
-        ),
+      guideInput(
+        context,
+        'Insufficient stock',
+        'This quantity exceeds the remaining stock. Reduce the quantity in your cart or choose another product.',
+        action: 'Review cart',
       );
       return;
     }
@@ -363,7 +367,8 @@ class _State extends State<CashSaleScreen> {
           ]
         : choices;
     final measured =
-        product.baseUnitCode == 'GRAM' &&
+        (product.baseUnitCode == 'GRAM' ||
+            product.baseUnitCode == 'MILLILITER') &&
         usable.any((x) => x.baseQuantity >= 1000);
     if (usable.length == 1 && !measured) {
       _changeCart(() => c.add(product, usable.single));
@@ -421,15 +426,25 @@ class _State extends State<CashSaleScreen> {
                 ),
                 const SizedBox(height: 14),
                 TextField(
+                  inputFormatters: [
+                    (product.baseUnitCode == 'GRAM' ||
+                                product.baseUnitCode == 'MILLILITER') &&
+                            selected.baseQuantity >= 1000
+                        ? GuidedInput.measured
+                        : GuidedInput.whole,
+                  ],
                   controller: quantity,
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),
                   decoration: InputDecoration(
                     labelText:
-                        product.baseUnitCode == 'GRAM' &&
+                        (product.baseUnitCode == 'GRAM' ||
+                                product.baseUnitCode == 'MILLILITER') &&
                             selected.baseQuantity >= 1000
-                        ? 'Quantity in kg'
+                        ? (product.baseUnitCode == 'GRAM'
+                              ? 'Quantity in kg'
+                              : 'Quantity in liters')
                         : 'Quantity',
                     errorText: error,
                   ),
@@ -452,7 +467,8 @@ class _State extends State<CashSaleScreen> {
                   final parsed = parseSaleQuantity(
                     quantity.text,
                     measured:
-                        product.baseUnitCode == 'GRAM' &&
+                        (product.baseUnitCode == 'GRAM' ||
+                            product.baseUnitCode == 'MILLILITER') &&
                         selected.baseQuantity >= 1000,
                   );
                   if (parsed.value * selected.baseQuantity % parsed.scale !=
@@ -460,6 +476,24 @@ class _State extends State<CashSaleScreen> {
                     throw const FormatException(
                       'Quantity cannot be converted exactly.',
                     );
+                  }
+                  final reserved = c.lines
+                      .where((line) => line.product.id == product.id)
+                      .fold<int>(0, (total, line) => total + line.baseQuantity);
+                  final available = product.currentQuantity - reserved;
+                  if (parsed.value * selected.baseQuantity ~/ parsed.scale >
+                      available) {
+                    guideStock(
+                      dialogContext,
+                      quantity,
+                      available,
+                      selected.baseQuantity,
+                      selected.name,
+                      (product.baseUnitCode == 'GRAM' ||
+                              product.baseUnitCode == 'MILLILITER') &&
+                          selected.baseQuantity >= 1000,
+                    );
+                    return;
                   }
                   Navigator.pop(dialogContext, (
                     option: selected,
@@ -512,7 +546,8 @@ class _State extends State<CashSaleScreen> {
           builder: (sheetContext) => StatefulBuilder(
             builder: (_, setSheetState) {
               final measured =
-                  product.baseUnitCode == 'GRAM' &&
+                  (product.baseUnitCode == 'GRAM' ||
+                      product.baseUnitCode == 'MILLILITER') &&
                   selected.baseQuantity == 1000;
               ({int value, int scale})? parsed;
               try {
@@ -532,7 +567,7 @@ class _State extends State<CashSaleScreen> {
                     ? (measured ? '0.25' : '1')
                     : measured
                     ? next
-                          .toStringAsFixed(2)
+                          .toStringAsFixed(3)
                           .replaceFirst(RegExp(r'0+$'), '')
                           .replaceFirst(RegExp(r'\.$'), '')
                     : next.toInt().toString();
@@ -657,6 +692,11 @@ class _State extends State<CashSaleScreen> {
                                 const SizedBox(width: 8),
                                 Expanded(
                                   child: TextField(
+                                    inputFormatters: [
+                                      measured
+                                          ? GuidedInput.measured
+                                          : GuidedInput.whole,
+                                    ],
                                     controller: quantity,
                                     textAlign: TextAlign.center,
                                     keyboardType:
@@ -751,9 +791,18 @@ class _State extends State<CashSaleScreen> {
                                               selected.baseQuantity ~/
                                               chosen.scale >
                                       product.currentQuantity) {
-                                    throw const FormatException(
-                                      'Not enough stock for this quantity.',
-                                    );
+                                    guideStock(
+                                      sheetContext,
+                                      quantity,
+                                      product.currentQuantity - reserved,
+                                      selected.baseQuantity,
+                                      selected.name,
+                                      measured,
+                                    ).then((_) {
+                                      if (sheetContext.mounted)
+                                        setSheetState(() => error = null);
+                                    });
+                                    return;
                                   }
                                   Navigator.pop(sheetContext, (
                                     option: selected,
@@ -798,19 +847,52 @@ class _State extends State<CashSaleScreen> {
 
   String money(int cents) => standardMoney(cents);
 
+  bool _reviewingSale = false;
+  String? _lastCart;
+  DateTime? _lastPosted;
+
   Future<void> save() async {
-    if (saving || c.totalCentavos == 0) return;
+    if (saving || _reviewingSale || _utangSubmitting || c.totalCentavos == 0)
+      return;
+    _reviewingSale = true;
+    try {
+      await _reviewAndSave();
+    } finally {
+      _reviewingSale = false;
+    }
+  }
+
+  Future<void> _reviewAndSave() async {
+    final signature =
+        (c.lines
+                .map(
+                  (line) =>
+                      '${line.key}/${line.baseQuantity}/${line.lineTotalCentavos}',
+                )
+                .toList()
+              ..sort())
+            .join('|');
+    if (_lastCart == signature &&
+        _lastPosted != null &&
+        DateTime.now().difference(_lastPosted!) < const Duration(seconds: 30)) {
+      final separate = await guideInput(
+        context,
+        'Possible duplicate sale',
+        'The same items and quantities were sold less than 30 seconds ago. Check the last receipt before continuing.',
+        action: 'Review cart',
+        suggestion: 'New sale',
+      );
+      if (!mounted || !separate) return;
+    }
     var paymentMethod = _phonePaymentMethod;
     final saleTotal = c.totalCentavos;
     var received = (saleTotal / 100).toStringAsFixed(2);
     final receivedController = TextEditingController(text: received);
     int receivedCents() {
-      final value = double.tryParse(received) ?? 0;
-      return value.isFinite && value >= 0 && value <= 90000000000
-          ? (value * 100).round()
-          : 0;
+      return parseMoneyCentavos(received) ?? 0;
     }
 
+    var switchToCredit = false;
     var confirmed = false;
     var reference = '';
     final yes = await showDialog<bool>(
@@ -858,6 +940,7 @@ class _State extends State<CashSaleScreen> {
                 if (paymentMethod != PaymentMethod.cash) ...[
                   const SizedBox(height: 10),
                   TextField(
+                    inputFormatters: [GuidedInput.reference],
                     onChanged: (value) => reference = value,
                     decoration: InputDecoration(
                       labelText: paymentMethod == PaymentMethod.maya
@@ -905,16 +988,17 @@ class _State extends State<CashSaleScreen> {
                   Column(
                     children: [
                       TextFormField(
+                        inputFormatters: [GuidedInput.money],
                         controller: receivedController,
                         keyboardType: const TextInputType.numberWithOptions(
                           decimal: true,
                         ),
                         onTap: () {
                           if (receivedController.text.isNotEmpty) {
-                            setDialog(() {
-                              receivedController.clear();
-                              received = '';
-                            });
+                            receivedController.selection = TextSelection(
+                              baseOffset: 0,
+                              extentOffset: receivedController.text.length,
+                            );
                           }
                         },
                         onChanged: (value) => setDialog(() => received = value),
@@ -1003,10 +1087,43 @@ class _State extends State<CashSaleScreen> {
               onPressed:
                   paymentMethod == PaymentMethod.cash &&
                       receivedCents() < saleTotal
-                  ? null
-                  : () {
+                  ? () async {
+                      final change = await guideInput(
+                        x,
+                        'Check cash received',
+                        'Sale total ${money(saleTotal)}. Short by ${money(saleTotal - receivedCents())}. Enter the actual cash received.${widget.onUtang == null ? '' : ' Switching to UTANG puts the entire sale on credit. Return any cash received first.'}',
+                        action: 'Edit cash',
+                        controller: receivedController,
+                        suggestion: widget.onUtang == null
+                            ? null
+                            : 'Switch to UTANG',
+                      );
+                      if (change && x.mounted) {
+                        switchToCredit = true;
+                        Navigator.pop(x, false);
+                      }
+                    }
+                  : () async {
                       if (confirmed) return;
                       confirmed = true;
+                      final repo = widget.repository;
+                      if (repo != null &&
+                          paymentMethod != PaymentMethod.cash &&
+                          reference.isNotEmpty) {
+                        final receipt = (paymentMethod, reference);
+                        final approved = await reviewReference(
+                          x,
+                          repo.db,
+                          paymentMethod,
+                          reference,
+                        );
+                        if (!x.mounted) return;
+                        if (!approved ||
+                            receipt != (paymentMethod, reference)) {
+                          confirmed = false;
+                          return;
+                        }
+                      }
                       Navigator.pop(x, true);
                     },
               child: const Text('Complete Sale'),
@@ -1015,6 +1132,11 @@ class _State extends State<CashSaleScreen> {
         ),
       ),
     );
+    if (!mounted) return;
+    if (switchToCredit) {
+      await checkoutUtang();
+      return;
+    }
     final amountReceived = paymentMethod == PaymentMethod.cash
         ? receivedCents()
         : saleTotal;
@@ -1035,6 +1157,8 @@ class _State extends State<CashSaleScreen> {
         );
       }
       committed = true;
+      _lastCart = signature;
+      _lastPosted = DateTime.now();
       if (mounted) {
         setState(() {
           c.clear();
@@ -2101,25 +2225,25 @@ class _State extends State<CashSaleScreen> {
     );
   }
 
-  Widget _tabletCatalogGrid(List<Product> shown, int columns) => SliverLayoutBuilder(
-    builder: (_, box) {
-      const gap = 8.0;
-      final tileWidth = (box.crossAxisExtent - gap * (columns - 1)) / columns;
-      return SliverGrid.builder(
-        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: columns,
-          crossAxisSpacing: gap,
-          mainAxisSpacing: gap,
-          mainAxisExtent: 184 * _textScale,
-        ),
-        itemCount: shown.length,
-        itemBuilder: (_, index) => _saleTile(
-          shown[index],
-          narrow: tileWidth < 120 * _textScale,
-        ),
+  Widget _tabletCatalogGrid(List<Product> shown, int columns) =>
+      SliverLayoutBuilder(
+        builder: (_, box) {
+          const gap = 8.0;
+          final tileWidth =
+              (box.crossAxisExtent - gap * (columns - 1)) / columns;
+          return SliverGrid.builder(
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: columns,
+              crossAxisSpacing: gap,
+              mainAxisSpacing: gap,
+              mainAxisExtent: 184 * _textScale,
+            ),
+            itemCount: shown.length,
+            itemBuilder: (_, index) =>
+                _saleTile(shown[index], narrow: tileWidth < 120 * _textScale),
+          );
+        },
       );
-    },
-  );
 
   Widget _saleTile(Product p, {bool narrow = false}) {
     final colors = Theme.of(context).colorScheme;
@@ -2193,7 +2317,9 @@ class _State extends State<CashSaleScreen> {
                 child: Text(
                   out
                       ? 'Out of Stock'
-                      : low ? '${_stockText(p)} left' : _stockText(p),
+                      : low
+                      ? '${_stockText(p)} left'
+                      : _stockText(p),
                   style: Theme.of(context).textTheme.bodySmall,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
@@ -2540,20 +2666,20 @@ class _State extends State<CashSaleScreen> {
                     child: SingleChildScrollView(
                       primary: false,
                       child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.shopping_basket_outlined,
-                          size: 42,
-                          color: Theme.of(context).colorScheme.primary,
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          'Your cart is empty.\nSelect products to begin a sale.',
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.bodyMedium,
-                        ),
-                      ],
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.shopping_basket_outlined,
+                            size: 42,
+                            color: Theme.of(context).colorScheme.primary,
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            'Your cart is empty.\nSelect products to begin a sale.',
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.bodyMedium,
+                          ),
+                        ],
                       ),
                     ),
                   )
@@ -2649,7 +2775,8 @@ class _State extends State<CashSaleScreen> {
                                       ),
                                       const SizedBox(height: 6),
                                       Wrap(
-                                        crossAxisAlignment: WrapCrossAlignment.center,
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
                                         children: [
                                           IconButton.filledTonal(
                                             visualDensity:
@@ -2710,7 +2837,7 @@ class _State extends State<CashSaleScreen> {
           ),
           const Divider(height: 1),
           Padding(
-              padding: const EdgeInsets.fromLTRB(14, 8, 14, 6),
+            padding: const EdgeInsets.fromLTRB(14, 8, 14, 6),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -2744,9 +2871,7 @@ class _State extends State<CashSaleScreen> {
                   ),
                   onPressed: c.totalCentavos == 0 || saving ? null : save,
                   icon: const Icon(Icons.check_circle, size: 18),
-                  label: Text(
-                    saving ? 'Saving...' : 'Review & Complete Sale',
-                  ),
+                  label: Text(saving ? 'Saving...' : 'Review & Complete Sale'),
                 ),
                 if (widget.onUtang != null) ...[
                   const SizedBox(height: 4),

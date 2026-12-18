@@ -1,3 +1,5 @@
+import 'package:tindahan_ni_embi/widgets/input_guidance.dart';
+
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -80,6 +82,13 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
     final validation = SettingsService.validateStoreName(name.text);
     if (validation != null) {
       setState(() => nameSubmitted = true);
+      await guideInput(
+        context,
+        'Check store name',
+        validation,
+        controller: name,
+        action: 'Edit name',
+      );
       return;
     }
     setState(() {
@@ -102,7 +111,17 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
   }
 
   Future<void> _createPin() async {
-    if (busy || pin.text.length != 4 || pin.text != confirmation.text) return;
+    if (busy) return;
+    if (pin.text.length != 4 || pin.text != confirmation.text) {
+      await guideInput(
+        context,
+        'Check PIN',
+        'Enter the same four digits in both fields.',
+        controller: pin.text.length == 4 ? confirmation : pin,
+        action: 'Edit PIN',
+      );
+      return;
+    }
     setState(() {
       busy = true;
       error = null;
@@ -153,107 +172,111 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
           builder: (context, box) {
             final tablet = _isTablet(context);
             return SingleChildScrollView(
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            child: Center(
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: math.min(box.maxWidth, tablet ? 640 : 480),
-                ),
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              child: Center(
                 child: ConstrainedBox(
-                  constraints: BoxConstraints(minHeight: box.maxHeight),
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: tablet ? 40 : box.maxWidth < 340 ? 20 : 28,
-                      vertical: tablet ? 28 : 20,
-                    ),
-                    child: IntrinsicHeight(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          if (step == FirstRunStep.storeName ||
-                              step == FirstRunStep.ownerPin) ...[
-                            Align(
-                              alignment: Alignment.centerLeft,
-                              child: IconButton(
-                                tooltip: 'Back',
-                                onPressed: busy ? null : _back,
-                                icon: const Icon(Icons.arrow_back),
+                  constraints: BoxConstraints(
+                    maxWidth: math.min(box.maxWidth, tablet ? 640 : 480),
+                  ),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: box.maxHeight),
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: tablet
+                            ? 40
+                            : box.maxWidth < 340
+                            ? 20
+                            : 28,
+                        vertical: tablet ? 28 : 20,
+                      ),
+                      child: IntrinsicHeight(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (step == FirstRunStep.storeName ||
+                                step == FirstRunStep.ownerPin) ...[
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: IconButton(
+                                  tooltip: 'Back',
+                                  onPressed: busy ? null : _back,
+                                  icon: const Icon(Icons.arrow_back),
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              _progress(context),
+                              const SizedBox(height: 26),
+                            ] else
+                              const SizedBox(height: 18),
+                            if (step == FirstRunStep.welcome)
+                              _welcome(context)
+                            else if (step == FirstRunStep.storeName)
+                              _storeName(context)
+                            else if (step == FirstRunStep.ownerPin)
+                              _ownerPin(context)
+                            else
+                              _complete(context),
+                            const Spacer(),
+                            if (error != null) ...[
+                              Text(
+                                error!,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(color: colors.error),
+                              ),
+                              const SizedBox(height: 12),
+                            ],
+                            const SizedBox(height: 20),
+                            FilledButton.icon(
+                              onPressed: busy
+                                  ? null
+                                  : switch (step) {
+                                      FirstRunStep.welcome => () => setState(
+                                        () => step = FirstRunStep.storeName,
+                                      ),
+                                      FirstRunStep.storeName => _continueName,
+                                      FirstRunStep.ownerPin =>
+                                        pin.text.length == 4 &&
+                                                confirmation.text.length == 4 &&
+                                                pin.text == confirmation.text
+                                            ? _createPin
+                                            : null,
+                                      FirstRunStep.complete => _finish,
+                                    },
+                              icon: busy
+                                  ? const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : Icon(
+                                      step == FirstRunStep.ownerPin
+                                          ? Icons.lock_outline
+                                          : Icons.arrow_forward,
+                                    ),
+                              iconAlignment: IconAlignment.end,
+                              label: Text(switch (step) {
+                                FirstRunStep.welcome => 'Get Started',
+                                FirstRunStep.storeName => 'Continue',
+                                FirstRunStep.ownerPin => 'Create PIN',
+                                FirstRunStep.complete => 'Go to Dashboard',
+                              }),
+                              style: FilledButton.styleFrom(
+                                minimumSize: const Size.fromHeight(54),
+                                textStyle: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                             ),
-                            const SizedBox(height: 8),
-                            _progress(context),
-                            const SizedBox(height: 26),
-                          ] else
-                            const SizedBox(height: 18),
-                          if (step == FirstRunStep.welcome)
-                            _welcome(context)
-                          else if (step == FirstRunStep.storeName)
-                            _storeName(context)
-                          else if (step == FirstRunStep.ownerPin)
-                            _ownerPin(context)
-                          else
-                            _complete(context),
-                          const Spacer(),
-                          if (error != null) ...[
-                            Text(
-                              error!,
-                              textAlign: TextAlign.center,
-                              style: TextStyle(color: colors.error),
-                            ),
-                            const SizedBox(height: 12),
                           ],
-                          const SizedBox(height: 20),
-                          FilledButton.icon(
-                            onPressed: busy
-                                ? null
-                                : switch (step) {
-                                    FirstRunStep.welcome => () => setState(
-                                      () => step = FirstRunStep.storeName,
-                                    ),
-                                    FirstRunStep.storeName => _continueName,
-                                    FirstRunStep.ownerPin =>
-                                      pin.text.length == 4 &&
-                                              confirmation.text.length == 4 &&
-                                              pin.text == confirmation.text
-                                          ? _createPin
-                                          : null,
-                                    FirstRunStep.complete => _finish,
-                                  },
-                            icon: busy
-                                ? const SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  )
-                                : Icon(
-                                    step == FirstRunStep.ownerPin
-                                        ? Icons.lock_outline
-                                        : Icons.arrow_forward,
-                                  ),
-                            iconAlignment: IconAlignment.end,
-                            label: Text(switch (step) {
-                              FirstRunStep.welcome => 'Get Started',
-                              FirstRunStep.storeName => 'Continue',
-                              FirstRunStep.ownerPin => 'Create PIN',
-                              FirstRunStep.complete => 'Go to Dashboard',
-                            }),
-                            style: FilledButton.styleFrom(
-                              minimumSize: const Size.fromHeight(54),
-                              textStyle: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
             );
           },
         ),
@@ -600,7 +623,7 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
                         : TextInputAction.done,
                     obscureText: true,
                     maxLength: 4,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    inputFormatters: [GuidedInput.pin],
                     onChanged: (_) {
                       setState(() => error = null);
                       if (controller == pin && controller.text.length == 4) {

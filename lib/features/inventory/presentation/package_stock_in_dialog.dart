@@ -1,3 +1,4 @@
+import 'package:tindahan_ni_embi/widgets/input_guidance.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -116,7 +117,7 @@ Future<bool> showPackageStockInDialog({
                   TextField(
                     controller: count,
                     enabled: !submitting,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    inputFormatters: [GuidedInput.whole],
                     keyboardType: TextInputType.number,
                     decoration: InputDecoration(
                       labelText: shortName
@@ -139,6 +140,7 @@ Future<bool> showPackageStockInDialog({
                   ),
                   const SizedBox(height: 14),
                   TextField(
+                    inputFormatters: [GuidedInput.money],
                     controller: cost,
                     enabled: !submitting,
                     keyboardType: const TextInputType.numberWithOptions(
@@ -254,6 +256,17 @@ Future<bool> showPackageStockInDialog({
                           packageCount <= 0 ||
                           costValue == null) {
                         set(() => submitted = true);
+                        final invalidCount =
+                            packageCount == null || packageCount <= 0;
+                        await guideInput(
+                          dialog,
+                          'Check stock received',
+                          invalidCount
+                              ? 'Enter a whole package count greater than zero, like 1 or 5.'
+                              : 'Enter the cost of one package, like 125.50.',
+                          controller: invalidCount ? count : cost,
+                          action: invalidCount ? 'Edit count' : 'Edit cost',
+                        );
                         return;
                       }
                       set(() {

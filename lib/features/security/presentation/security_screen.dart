@@ -1,3 +1,4 @@
+import 'package:tindahan_ni_embi/widgets/input_guidance.dart';
 import 'package:tindahan_ni_embi/core/theme/tablet_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -257,6 +258,20 @@ class _StaffEditorDialogState extends State<_StaffEditorDialog> {
         !RegExp(r'^\d{4}$').hasMatch(pin.text) ||
         pin.text != confirm.text) {
       setState(() => submitted = true);
+      final missingName = name.text.trim().isEmpty;
+      await guideInput(
+        context,
+        'Check staff details',
+        missingName
+            ? 'Enter the staff member’s name.'
+            : 'Enter the same four digits in both PIN fields.',
+        controller: missingName
+            ? name
+            : pin.text.length != 4
+            ? pin
+            : confirm,
+        action: missingName ? 'Edit name' : 'Edit PIN',
+      );
       return;
     }
     setState(() {
@@ -308,6 +323,7 @@ class _StaffEditorDialogState extends State<_StaffEditorDialog> {
             children: [
               if (widget.account == null)
                 TextField(
+                  inputFormatters: [GuidedInput.person],
                   controller: name,
                   autofocus: true,
                   onChanged: (_) => setState(() {}),
@@ -324,7 +340,7 @@ class _StaffEditorDialogState extends State<_StaffEditorDialog> {
                 controller: pin,
                 onChanged: (_) => setState(() {}),
                 obscureText: !visible,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                inputFormatters: [GuidedInput.pin],
                 keyboardType: TextInputType.number,
                 maxLength: 4,
                 decoration: InputDecoration(
@@ -348,7 +364,7 @@ class _StaffEditorDialogState extends State<_StaffEditorDialog> {
                 controller: confirm,
                 onChanged: (_) => setState(() {}),
                 obscureText: !visible,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                inputFormatters: [GuidedInput.pin],
                 keyboardType: TextInputType.number,
                 maxLength: 4,
                 decoration: InputDecoration(

@@ -1,3 +1,4 @@
+import 'package:tindahan_ni_embi/widgets/input_guidance.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -351,12 +352,15 @@ class _RemittanceDialogState extends State<RemittanceDialog> {
   Future<void> save() async {
     final cents = parseMoneyCentavos(amount.text);
     final balance = widget.balances[party] ?? 0;
-    if (cents == null || cents <= 0) {
-      setState(() => error = 'Enter a supplier payment greater than zero.');
-      return;
-    }
-    if (cents > balance) {
-      setState(() => error = 'Amount cannot exceed ${money(balance)}.');
+    if (saving) return;
+    if (cents == null || cents <= 0 || cents > balance) {
+      final changed = await guidePayment(context, amount, cents, balance);
+      if (mounted)
+        setState(
+          () => error = changed
+              ? null
+              : 'Enter a payment up to ${money(balance)}.',
+        );
       return;
     }
     setState(() {
@@ -364,6 +368,16 @@ class _RemittanceDialogState extends State<RemittanceDialog> {
       error = null;
     });
     try {
+      if (!await reviewReference(
+        context,
+        widget.repository.db,
+        paymentMethod,
+        gcashReference.text,
+      )) {
+        if (mounted) setState(() => saving = false);
+        return;
+      }
+      if (!mounted) return;
       await widget.repository.remit(
         consignorId: party,
         amountCentavos: cents,
@@ -495,6 +509,7 @@ class _RemittanceDialogState extends State<RemittanceDialog> {
                 if (paymentMethod != PaymentMethod.cash) ...[
                   const SizedBox(height: 14),
                   TextField(
+                    inputFormatters: [GuidedInput.reference],
                     controller: gcashReference,
                     decoration: InputDecoration(
                       labelText: paymentMethod == PaymentMethod.maya
@@ -507,6 +522,7 @@ class _RemittanceDialogState extends State<RemittanceDialog> {
                 ],
                 const SizedBox(height: 14),
                 TextField(
+                  inputFormatters: [GuidedInput.money],
                   controller: amount,
                   onChanged: (_) => setState(() => error = null),
                   keyboardType: const TextInputType.numberWithOptions(
@@ -830,7 +846,7 @@ class _NewCompanyProductFlowState extends State<NewCompanyProductFlow> {
                 const SizedBox(height: 14),
                 TextField(
                   controller: count,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  inputFormatters: [GuidedInput.whole],
                   keyboardType: TextInputType.number,
                   onChanged: (_) => setState(() {}),
                   decoration: InputDecoration(
@@ -845,6 +861,7 @@ class _NewCompanyProductFlowState extends State<NewCompanyProductFlow> {
                 ),
                 const SizedBox(height: 14),
                 TextField(
+                  inputFormatters: [GuidedInput.money],
                   controller: cost,
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
@@ -862,6 +879,7 @@ class _NewCompanyProductFlowState extends State<NewCompanyProductFlow> {
                 ),
                 const SizedBox(height: 14),
                 TextField(
+                  inputFormatters: [GuidedInput.money],
                   controller: price,
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
@@ -882,7 +900,7 @@ class _NewCompanyProductFlowState extends State<NewCompanyProductFlow> {
                 const SizedBox(height: 14),
                 TextField(
                   controller: minimum,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  inputFormatters: [GuidedInput.whole],
                   keyboardType: TextInputType.number,
                   onChanged: (_) => setState(() {}),
                   decoration: InputDecoration(

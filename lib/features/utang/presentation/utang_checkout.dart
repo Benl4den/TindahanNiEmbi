@@ -1,3 +1,4 @@
+import 'package:tindahan_ni_embi/widgets/input_guidance.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/formatters/number_format.dart';
@@ -214,6 +215,9 @@ class _ReviewState extends State<UtangCheckoutReview> {
     if (saving) return;
     setState(() => saving = true);
     try {
+      final account = await widget.customers.details(widget.customer.id);
+      if (!mounted || !await reviewOlderDebt(context, account) || !mounted)
+        return;
       await widget.utang.save(
         UtangDraft(customerId: widget.customer.id, items: widget.items),
       );

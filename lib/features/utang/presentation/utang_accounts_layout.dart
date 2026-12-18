@@ -1,3 +1,4 @@
+import 'debt_badge.dart';
 import 'package:flutter/material.dart';
 
 import '../../../models/customer.dart';
@@ -17,6 +18,8 @@ class UtangAccountsLayout extends StatelessWidget {
     required this.onOpen,
     required this.onRetry,
     required this.phone,
+    this.ageFilter,
+    required this.onAgeFilter,
     this.ages,
     this.ageError = false,
     this.export,
@@ -27,8 +30,10 @@ class UtangAccountsLayout extends StatelessWidget {
   final VoidCallback onAdd, onRetry;
   final ValueChanged<Customer> onOpen;
   final bool phone;
-  final Map<int, UtangAge>? ages;
+  final Map<int, AccountAges>? ages;
   final bool ageError;
+  final DebtBand? ageFilter;
+  final ValueChanged<DebtBand?> onAgeFilter;
   final UtangExportService? export;
 
   @override
@@ -38,9 +43,12 @@ class UtangAccountsLayout extends StatelessWidget {
     final debt = dark ? const Color(0xffffb547) : const Color(0xff965000);
     final green = dark ? const Color(0xff62d9a4) : const Color(0xff176640);
     final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
-    String date(DateTime? value) => value == null
-        ? '—'
-        : MaterialLocalizations.of(context).formatMediumDate(value.toLocal());
+    String date(DateTime? value) {
+      if (value == null) return '—';
+      final d = value.toLocal();
+      const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+      return '${months[d.month - 1]} ${d.day}${d.year == DateTime.now().year ? '' : ', ${d.year}'}';
+    }
     Widget metric(
       String label,
       String value,
@@ -68,6 +76,16 @@ class UtangAccountsLayout extends StatelessWidget {
       builder: (context, box) {
         final wide = !phone && box.maxWidth >= 650 * scale;
         final padding = phone ? 12.0 : 20.0;
+        final now = DateTime.now();
+        final matches = <int, UtangAge?>{};
+        UtangAge? match(Customer c) {
+          final account = ages?[c.id];
+          if (account == null || account.balance != c.balanceCentavos) return null;
+          return matches.putIfAbsent(c.id, () => account.matching(ageFilter, now));
+        }
+        List<Customer> visible(List<Customer> rows) => ageFilter == null
+            ? rows : rows.where((c) => ageFilter == DebtBand.settled
+                ? c.balanceCentavos == 0 : match(c) != null).toList();
         final top = Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -193,17 +211,35 @@ class UtangAccountsLayout extends StatelessWidget {
                       );
               },
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 6),
+            Wrap(spacing: 5, children: [
+                for (final value in <DebtBand?>[null, ...DebtBand.values])
+                    ChoiceChip(
+                      showCheckmark: false,
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      labelPadding: const EdgeInsets.symmetric(horizontal: 5),
+                      labelStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                      materialTapTargetSize: MaterialTapTargetSize.padded,
+                      label: Text(value?.label ?? 'All'),
+                      selected: ageFilter == value,
+                      onSelected: value != null && ages == null ? null
+                          : (selected) => onAgeFilter(selected ? value : null),
+                    ),
+            ]),
+            if (ageError) TextButton(onPressed: onRetry, child: const Text('Could not load days unpaid. Retry')),
+            const SizedBox(height: 8),
             if (wide)
               Padding(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 12,
+                  horizontal: 12,
+                  vertical: 8,
                 ),
                 child: Row(
                   children: [
                     const Expanded(flex: 3, child: Text('Customer')),
+                    const Expanded(flex: 3, child: Text('Days unpaid')),
                     const Expanded(flex: 2, child: Text('Last UTANG')),
+                    const SizedBox(width: 12),
                     const Expanded(flex: 2, child: Text('Last payment')),
                     const Expanded(
                       flex: 2,
@@ -215,32 +251,28 @@ class UtangAccountsLayout extends StatelessWidget {
               ),
           ],
         );
-        String ageLabel(Customer c) {
-          if (c.balanceCentavos == 0) return 'Settled';
-          if (ageError) return 'Age unavailable';
-          if (ages == null) return 'Checking age…';
-          final age = ages![c.id];
-          if (age == null || age.balance != c.balanceCentavos) {
-            return 'Age unavailable';
-          }
-          final days = age.daysAt(DateTime.now());
-          if (days == null) {
-            return 'Age unknown · Recorded ${date(age.recordedAt)}';
-          }
-          final status = switch (days) {
-            <= 7 => 'Recent',
-            <= 30 => 'Follow up',
-            <= 60 => 'Long outstanding',
-            _ => 'Needs attention',
-          };
-          final duration = days == 1 ? '1 day' : '$days days';
-          return 'Oldest unpaid · $duration · $status';
+        Widget ageBadge(Customer c) {
+          if (c.balanceCentavos == 0) return DebtBadge(DebtBand.settled.label, DebtBand.settled);
+          final age = match(c);
+          if (age == null) return Text(ages == null && !ageError ? 'Checking…' : 'Days unpaid unavailable');
+          final days = age.daysAt(now);
+          final group = DebtBand.fromDays(days);
+          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            DebtBadge(days == null ? group.label : wide
+                ? DebtBand.duration(days) : '${DebtBand.duration(days)} unpaid', group),
+              Text(ageFilter != null && age.balance < c.balanceCentavos
+                  ? '${standardMoney(age.balance)} of total'
+                  : days == null ? 'Recorded ${date(age.recordedAt)}'
+                  : 'Since ${date(age.recordedAt)}',
+                  style: Theme.of(context).textTheme.bodySmall),
+          ]);
         }
 
         Widget customerTile(Customer c) {
           final identity = Row(
             children: [
               CircleAvatar(
+                radius: 17,
                 backgroundColor: colors.primary.withValues(alpha: .12),
                 child: Text(
                   c.fullName.isEmpty ? '?' : c.fullName.characters.first,
@@ -252,8 +284,7 @@ class UtangAccountsLayout extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(c.fullName, style: const TextStyle(fontWeight: FontWeight.w600)),
-                    if (c.balanceCentavos >= 0)
-                      Text(ageLabel(c), style: Theme.of(context).textTheme.bodySmall),
+                    if (!wide) ageBadge(c),
                   ],
                 ),
               ),
@@ -273,12 +304,14 @@ class UtangAccountsLayout extends StatelessWidget {
             child: InkWell(
               onTap: () => onOpen(c),
               child: Padding(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
                 child: wide
                     ? Row(
                         children: [
                           Expanded(flex: 3, child: identity),
+                          Expanded(flex: 3, child: Padding(padding: const EdgeInsets.only(right: 6), child: ageBadge(c))),
                           Expanded(flex: 2, child: Text(date(c.lastUtangAt))),
+                          const SizedBox(width: 12),
                           Expanded(flex: 2, child: Text(date(c.lastPaymentAt))),
                           Expanded(flex: 2, child: amount),
                           const SizedBox(width: 8),
@@ -294,7 +327,7 @@ class UtangAccountsLayout extends StatelessWidget {
                               const Icon(Icons.chevron_right, size: 20),
                             ],
                           ),
-                          const SizedBox(height: 8),
+                          const SizedBox(height: 4),
                           Align(
                             alignment: Alignment.centerRight,
                             child: amount,
@@ -340,12 +373,12 @@ class UtangAccountsLayout extends StatelessWidget {
               );
             if (!snapshot.hasData)
               return const Center(child: CircularProgressIndicator());
-            if (snapshot.data!.isEmpty)
+            final list = visible(snapshot.data!);
+            if (list.isEmpty)
               return const Padding(
                 padding: EdgeInsets.all(24),
                 child: Text('No customers found.'),
               );
-            final list = snapshot.data!;
             return ListView.builder(
               physics: scroll ? null : const NeverScrollableScrollPhysics(),
               itemCount: list.length,
@@ -360,7 +393,8 @@ class UtangAccountsLayout extends StatelessWidget {
           },
         );
         // Short windows and enlarged text keep every control reachable by scrolling.
-        final fixedTop = wide && box.maxHeight >= 540 * scale;
+        final fixedTop = wide && export == null && !ageError &&
+            box.maxHeight - MediaQuery.paddingOf(context).bottom >= 540 * scale;
         return SafeArea(
           top: false,
           child: Padding(
@@ -396,7 +430,7 @@ class UtangAccountsLayout extends StatelessWidget {
                             ),
                           ),
                         );
-                      } else if (snapshot.data!.isEmpty) {
+                      } else if (visible(snapshot.data!).isEmpty) {
                         slivers.add(
                           const SliverToBoxAdapter(
                             child: Padding(
@@ -406,7 +440,7 @@ class UtangAccountsLayout extends StatelessWidget {
                           ),
                         );
                       } else {
-                        final list = snapshot.data!;
+                        final list = visible(snapshot.data!);
                         slivers.add(
                           SliverList(
                             delegate: SliverChildBuilderDelegate((

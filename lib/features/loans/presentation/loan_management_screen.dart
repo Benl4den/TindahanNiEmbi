@@ -1,3 +1,4 @@
+import 'package:tindahan_ni_embi/widgets/input_guidance.dart';
 import 'package:tindahan_ni_embi/core/theme/tablet_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -415,6 +416,7 @@ class _LoanManagementScreenState extends State<LoanManagementScreen> {
                 ),
                 const SizedBox(height: 14),
                 TextField(
+                  inputFormatters: [GuidedInput.money],
                   controller: amount,
                   onChanged: (_) => update(() {}),
                   keyboardType: const TextInputType.numberWithOptions(
@@ -449,7 +451,7 @@ class _LoanManagementScreenState extends State<LoanManagementScreen> {
                   controller: pin,
                   onChanged: (_) => update(() => pinError = null),
                   obscureText: true,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  inputFormatters: [GuidedInput.pin],
                   keyboardType: TextInputType.number,
                   decoration: InputDecoration(
                     labelText: 'Owner PIN',
@@ -578,7 +580,7 @@ class _LoanManagementScreenState extends State<LoanManagementScreen> {
                 controller: pin,
                 onChanged: (_) => update(() => pinError = null),
                 obscureText: true,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                inputFormatters: [GuidedInput.pin],
                 keyboardType: TextInputType.number,
                 decoration: InputDecoration(
                   labelText: 'Owner PIN',
@@ -675,6 +677,7 @@ class _LoanManagementScreenState extends State<LoanManagementScreen> {
                 ),
                 const SizedBox(height: 12),
                 TextField(
+                  inputFormatters: [GuidedInput.money],
                   controller: amount,
                   onChanged: (_) => setDialog(() {}),
                   autofocus: true,
@@ -770,7 +773,8 @@ class _LoanManagementScreenState extends State<LoanManagementScreen> {
                           (loan['agreed_repayment_centavos']! as int) -
                           (loan['paid_centavos']! as int);
                       if (cents == null || cents <= 0 || cents > remaining) {
-                        setDialog(() => submitted = true);
+                        await guidePayment(d, amount, cents, remaining);
+                        if (d.mounted) setDialog(() => submitted = true);
                         return;
                       }
                       setDialog(() {
@@ -899,6 +903,7 @@ class _LoanManagementScreenState extends State<LoanManagementScreen> {
                 ),
                 const SizedBox(height: 12),
                 TextField(
+                  inputFormatters: [GuidedInput.phone],
                   controller: contact,
                   keyboardType: TextInputType.phone,
                   decoration: const InputDecoration(
@@ -1068,6 +1073,7 @@ class _LoanManagementScreenState extends State<LoanManagementScreen> {
                 Text('Loan amounts', style: Theme.of(x).textTheme.titleMedium),
                 const SizedBox(height: 12),
                 TextField(
+                  inputFormatters: [GuidedInput.money],
                   controller: borrowed,
                   onChanged: (_) => set(() {}),
                   keyboardType: const TextInputType.numberWithOptions(
@@ -1086,6 +1092,7 @@ class _LoanManagementScreenState extends State<LoanManagementScreen> {
                 ),
                 const SizedBox(height: 14),
                 TextField(
+                  inputFormatters: [GuidedInput.money],
                   controller: agreed,
                   onChanged: (_) => set(() {}),
                   keyboardType: const TextInputType.numberWithOptions(
@@ -1132,6 +1139,7 @@ class _LoanManagementScreenState extends State<LoanManagementScreen> {
                 ),
                 const SizedBox(height: 14),
                 TextField(
+                  inputFormatters: [GuidedInput.money],
                   controller: scheduled,
                   onChanged: (_) => set(() {}),
                   keyboardType: const TextInputType.numberWithOptions(
@@ -1197,6 +1205,26 @@ class _LoanManagementScreenState extends State<LoanManagementScreen> {
                               (scheduledCents == null ||
                                   scheduledCents <= 0))) {
                         set(() => submitted = true);
+                        final badBorrowed =
+                            borrowedCents == null || borrowedCents <= 0;
+                        final badAgreed =
+                            agreedCents == null ||
+                            agreedCents < (borrowedCents ?? 0);
+                        await guideInput(
+                          x,
+                          'Check loan amounts',
+                          badBorrowed
+                              ? 'Enter a positive amount borrowed.'
+                              : badAgreed
+                              ? 'Total repayment must cover the borrowed amount.'
+                              : 'Enter a positive expected payment or leave it blank.',
+                          controller: badBorrowed
+                              ? borrowed
+                              : badAgreed
+                              ? agreed
+                              : scheduled,
+                          action: 'Edit amount',
+                        );
                         return;
                       }
                       set(() {

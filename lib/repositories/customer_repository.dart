@@ -1,3 +1,5 @@
+import '../core/formatters/input_rules.dart';
+
 import 'package:sqflite/sqflite.dart';
 
 import '../models/customer.dart';
@@ -41,6 +43,9 @@ class SqliteCustomerRepository implements CustomerRepository {
 
   @override
   Future<Customer> create(CustomerDraft draft) async {
+    final issue =
+        customerNameIssue(draft.fullName) ?? mobileIssue(draft.mobileNumber);
+    if (issue != null) throw InvalidCustomerException(issue);
     final values = _values(draft);
     final now = DateTime.now().toUtc().toIso8601String();
     final id = await _database.insert('customers', {
@@ -56,6 +61,22 @@ class SqliteCustomerRepository implements CustomerRepository {
 
   @override
   Future<Customer> update(int id, CustomerDraft draft) async {
+    final prior = await _database.query(
+      'customers',
+      columns: ['full_name', 'mobile_number'],
+      where: 'id=?',
+      whereArgs: [id],
+    );
+    if (prior.isEmpty)
+      throw const InvalidCustomerException('Customer not found.');
+    final issue =
+        (prior.single['full_name'] == draft.fullName
+            ? null
+            : customerNameIssue(draft.fullName)) ??
+        (prior.single['mobile_number'] == draft.mobileNumber
+            ? null
+            : mobileIssue(draft.mobileNumber));
+    if (issue != null) throw InvalidCustomerException(issue);
     final changed = await _database.update(
       'customers',
       {
@@ -105,7 +126,8 @@ class SqliteCustomerRepository implements CustomerRepository {
       COALESCE(p.payment_method_display,p.payment_method) payment_method,
       COALESCE(p.payment_reference,p.gcash_reference) payment_reference,
       p.status payment_status,
-      COALESCE(u.is_existing_balance,0) is_existing_balance, u.notes utang_note
+      COALESCE(u.is_existing_balance,0) is_existing_balance, u.notes utang_note,
+      (SELECT value FROM app_settings WHERE key='utang_original_date_' || u.id) original_debt_date
       FROM customer_ledger_entries l LEFT JOIN utang_payments p ON p.id=l.payment_id
       LEFT JOIN utang_transactions u ON u.id=l.utang_transaction_id
       WHERE l.customer_id=? ORDER BY l.occurred_at DESC, l.id DESC''',

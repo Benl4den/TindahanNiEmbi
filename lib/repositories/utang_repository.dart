@@ -20,12 +20,38 @@ class UtangRepository {
     );
   }
 
+  Future<void> setOriginalDate(int id, DateTime? date) async {
+    if (actorRole != 'OWNER') throw StateError('Owner required');
+    await _database.transaction((tx) async {
+      final rows = await tx.query('utang_transactions', columns: ['occurred_at'],
+          where: "id=? AND is_existing_balance=1 AND status='POSTED'", whereArgs: [id]);
+      await _writeDate(tx, id, date, rows.single['occurred_at'] as String);
+    });
+    AppRefreshController.instance.dataChanged();
+  }
+
+  Future<void> _writeDate(Transaction tx, int id, DateTime? date, String recorded) async {
+    final key = 'utang_original_date_$id';
+    if (date == null) {
+      await tx.delete('app_settings', where: 'key=?', whereArgs: [key]);
+      return;
+    }
+    final day = DateTime(date.year, date.month, date.day);
+    if (day.isAfter(DateTime.parse(recorded).toLocal())) throw ArgumentError.value(date);
+    await tx.insert('app_settings', {
+      'key': key,
+      'value': day.toIso8601String().split('T').first,
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
   /// Records a pre-app customer balance without creating a sale or changing
   /// stock. It deliberately uses the same customer ledger as normal UTANG.
   Future<int> addExistingBalance({
     required int customerId,
     required int amountCentavos,
     String? note,
+    DateTime? originalDebtDate,
     DateTime? occurredAt,
   }) async {
     if (amountCentavos <= 0) throw ArgumentError.value(amountCentavos);
@@ -49,6 +75,9 @@ class UtangRepository {
           'created_at': DateTime.now().toUtc().toIso8601String(),
           'is_existing_balance': 1,
         });
+        if (originalDebtDate != null) {
+          await _writeDate(tx, id, originalDebtDate, now);
+        }
         final reference = 'EXU-${id.toString().padLeft(6, '0')}';
         await tx.insert('customer_ledger_entries', {
           'customer_id': customerId,

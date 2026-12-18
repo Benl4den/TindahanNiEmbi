@@ -1,3 +1,4 @@
+import 'package:tindahan_ni_embi/widgets/input_guidance.dart';
 import 'package:flutter/material.dart';
 
 import '../../../models/product_unit.dart';
@@ -282,6 +283,13 @@ class _SmartPackagingEditorState extends State<SmartPackagingEditor> {
     bool whole = false,
     required ValueChanged<String> onChanged,
   }) => TextFormField(
+    inputFormatters: [
+      money
+          ? GuidedInput.money
+          : whole || controller == widget.startingPackageCount
+          ? GuidedInput.whole
+          : GuidedInput.measured,
+    ],
     controller: controller,
     keyboardType: const TextInputType.numberWithOptions(decimal: true),
     decoration: InputDecoration(

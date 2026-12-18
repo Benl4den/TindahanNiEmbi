@@ -1,3 +1,4 @@
+import 'package:tindahan_ni_embi/widgets/input_guidance.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -28,7 +29,7 @@ class _ChangeOwnerPinDialogState extends State<ChangeOwnerPinDialog> {
   }
 
   Future<void> save() async {
-    if (saving || !form.currentState!.validate()) return;
+    if (saving || !await guideForm(form.currentState!) || !mounted) return;
     setState(() {
       saving = true;
       error = null;
@@ -67,10 +68,7 @@ class _ChangeOwnerPinDialogState extends State<ChangeOwnerPinDialog> {
         textInputAction: controller == confirmation
             ? TextInputAction.done
             : TextInputAction.next,
-        inputFormatters: [
-          FilteringTextInputFormatter.digitsOnly,
-          LengthLimitingTextInputFormatter(4),
-        ],
+        inputFormatters: [GuidedInput.pin, LengthLimitingTextInputFormatter(4)],
         decoration: InputDecoration(labelText: label, errorMaxLines: 2),
         validator: (value) {
           if (value?.length != 4) return 'Enter a 4-digit PIN.';
