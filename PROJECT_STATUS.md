@@ -1,7 +1,7 @@
 # TindaSari PH — project status
 
-- Last reviewed: **2026-12-17** (Asia/Manila)
-- Git baseline: `main` at `6ba2e55`. UTANG PDF export changes described below are local/uncommitted. The verified store tablet baseline remains December 6, 2026.
+- Last reviewed: **2026-12-19** (Asia/Manila)
+- Git baseline: `main` at `e534776` (UTANG PDF exports and customer layouts). The older local/uncommitted labels below describe the implementation sessions and are superseded by this Git check: app changes are committed; only `pubspec.lock` was modified before this review (test_api 0.7.14 → 0.7.12, listen removed). This review's tracker update is also uncommitted. The verified store tablet baseline remains December 6, 2026; Git commits do not establish deployment.
 - Purpose: the starting point for future work, feature tracking, and recommendations.
 
 ## How to read this file
@@ -15,6 +15,11 @@
 This initial review used the conversation available in this thread, the current files, tests, and Git history. It cannot recover requirements from separate chats that are not present here. Add any such requirements when they become available. The code and tests are the source of truth for implemented behavior; a conversation alone is not proof that something shipped.
 
 ## Current snapshot
+
+- **FIFO debt aging, implemented locally/uncommitted (2026-12-19)** — Phone and tablet Mga Nangutang rows show oldest unpaid age in calendar days (0–7 Recent, 8–30 Follow up, 31–60 Long outstanding, 61+ Needs attention) or Settled. Unpaid Existing UTANG uses recording order for allocation and shows unknown age with recorded date. `utang_aging.dart` derives age from net ledger balances and posted charges in reverse chronological order. No historical edits, schema changes or payment selection. No tests, analysis, builds or screen sizes checked by request. Historical balances, corrections, reversals, large histories and layout fit remain unverified. Production remains December 6.
+
+- **Latest-commit source review (2026-12-18), resolved locally** — Added saved UTANG notes to PDF transaction rows, added readable original/replacement correction context and reasons without exposing internal IDs, and changed short-window customer lists to lazy sliver construction. Updated stale UTANG layout expectations to the current customer-list wording. Targeted analyzer reports no errors (six existing style infos) and the focused UTANG layout/visibility suite passes 8 tests. Native save/share/print, PDF pagination, large-data performance and ZIP compatibility remain unverified; no production deployment.
+- **Review verification limits (2026-12-18)** — Flutter analyzer and focused tests were run after the fixes. No full suite, emulator screen review, APK build or production access was performed. `git diff --check` remains required before commit. Export-specific data fixtures are still absent, so note/correction PDF text is source-verified rather than rendered in a test.
 
 - **Tablet UTANG export placement, local/uncommitted (2026-12-17)** — Moved compact export status and Export UTANG into the app bar beside Help at suitable tablet workspace widths. Removed the duplicate body strip there. Phone placement is unchanged, and narrow or enlarged-text tablet windows retain the body placement to avoid header crowding. No tests, analysis, builds or screen-size checks by owner request. Visual verification pending.
 
@@ -200,8 +205,11 @@ These entries are in `3186815`. Check `git status` for any later local changes.
 
 ## Change log
 
+| 2026-12-18 | Fixed UTANG PDF note and correction traceability, replaced eager short-window customer rows with lazy slivers, and aligned stale UTANG layout tests with the redesign. | `flutter analyze --no-pub` reported no errors (six existing style infos) for the changed files; focused `utang_phone_layout_test.dart` and `utang_visibility_test.dart` passed (8 tests). No build, emulator or production deployment. |
+
 | Date | Change | Verification / source |
 | --- | --- | --- |
+| 2026-12-19 | Added read-only FIFO aging to both customer list layouts in utang_flow.dart and utang_accounts_layout.dart. | Implementation only by request. No deployment or runtime verification. |
 | 2026-12-17 | Softened the tablet UTANG customer profile typography and spacing after the profile redesign preview. | Tablet-only source change. No tests, emulator run or build by owner request. |
 | 2026-12-17 | Applied the tablet UTANG profile arrangement with balance/actions on the left and Account History on the right. | Preserved ledger data and actions. No tests, emulator run or build by owner request. |
 | 2026-12-17 | Fixed the tablet UTANG profile header and balance column while keeping scrolling inside Account History. | Reduced the top gap and preserved grouped transaction actions. No tests, emulator run or build by owner request. |

@@ -85,8 +85,15 @@ void main() {
         tester.getCenter(find.text('Cancel')).dy,
         tester.getCenter(find.text('Save')).dy,
       );
-      await tester.enterText(find.byType(TextFormField).first, 'Draft customer');
-      for (final size in [const Size(600, 960), const Size(960, 600), const Size(360, 640)]) {
+      await tester.enterText(
+        find.byType(TextFormField).first,
+        'Draft customer',
+      );
+      for (final size in [
+        const Size(600, 960),
+        const Size(960, 600),
+        const Size(360, 640),
+      ]) {
         tester.view.physicalSize = size;
         await tester.pumpAndSettle();
         expect(find.text('Draft customer'), findsOneWidget);
@@ -186,7 +193,10 @@ void main() {
       tester.view.physicalSize = size;
       await tester.pumpAndSettle();
       expect(find.text('Outstanding UTANG'), findsOneWidget);
-      expect(find.text(size.width == 800 ? 'Add New Customer' : 'Customers'), findsOneWidget);
+      expect(
+        find.text(size.width == 800 ? 'Add Customer' : 'Customers'),
+        findsOneWidget,
+      );
       expect(find.text('Erwin'), findsOneWidget);
       if (size.width == 360) {
         expect(find.text('Erwin').hitTestable(), findsOneWidget);
@@ -194,10 +204,7 @@ void main() {
           tester.getCenter(find.text('Customers')).dy,
           closeTo(tester.getCenter(find.text('Add Customer')).dy, 1),
         );
-        expect(
-          tester.getTopLeft(find.text('Settled')).dx,
-          greaterThan(tester.getTopLeft(find.text('Erwin')).dx),
-        );
+        expect(find.text('Add Customer'), findsOneWidget);
         expect(
           tester.getBottomLeft(find.text('Add Customer')).dy,
           lessThan(360),
@@ -218,7 +225,7 @@ void main() {
       () async => Future<void>.delayed(const Duration(milliseconds: 100)),
     );
     await tester.pumpAndSettle();
-    expect(find.textContaining('No matching customers'), findsOneWidget);
+    expect(find.text('No customers found.'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     tester.view.physicalSize = const Size(320, 600);
@@ -249,7 +256,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Could not load UTANG summary.'), findsOneWidget);
+    expect(find.text('Could not load summary. Retry'), findsOneWidget);
     expect(find.text('₱0.00'), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());

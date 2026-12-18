@@ -1,4 +1,5 @@
 import 'utang_accounts_layout.dart';
+import '../../../services/utang_aging.dart';
 import 'package:tindahan_ni_embi/core/theme/tablet_theme.dart';
 import 'dart:io';
 import '../../../services/utang_export_service.dart';
@@ -66,6 +67,7 @@ class _UtangCustomerScreenState extends State<UtangCustomerScreen> {
   final q = TextEditingController();
   late Future<List<Customer>> list;
   late Future<List<Customer>> allCustomers;
+  late Future<Map<int, UtangAge>> ages;
   @override
   void initState() {
     super.initState();
@@ -84,8 +86,9 @@ class _UtangCustomerScreenState extends State<UtangCustomerScreen> {
   }
 
   void reload() {
-    list = widget.customers.searchActive(q.text);
     allCustomers = widget.customers.searchActive();
+    list = q.text.trim().isEmpty ? allCustomers : widget.customers.searchActive(q.text);
+    ages = loadUtangAges(widget.utang.db);
   }
 
   Future<void> create() async {
@@ -163,12 +166,19 @@ class _UtangCustomerScreenState extends State<UtangCustomerScreen> {
         const HelpButton(topic: HelpTopicId.utang),
       ],
     ),
-    body: UtangAccountsLayout(
+    body: FutureBuilder<Map<int, UtangAge>>(
+      future: ages,
+      builder: (context, snapshot) => UtangAccountsLayout(
+      ages: snapshot.connectionState == ConnectionState.done ? snapshot.data : null,
+      ageError: snapshot.hasError,
       all: allCustomers, customers: list, search: q, phone: phone,
-      onSearch: (_) => setState(reload), onAdd: create,
+      onSearch: (value) => setState(() {
+        list = value.trim().isEmpty ? allCustomers : widget.customers.searchActive(value);
+      }), onAdd: create,
       onOpen: openCustomer, onRetry: () => setState(reload),
       export: !headerExport && widget.utang.actorRole == 'OWNER'
         ? UtangExportService(widget.utang.db, actorRole: widget.utang.actorRole) : null,
+      ),
     ),
     );
   });
