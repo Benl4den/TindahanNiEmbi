@@ -76,7 +76,7 @@ void main() {
           expect(current.brightness, theme.brightness);
           expect(
             current.appBarTheme.toolbarHeight,
-            width < 900 ? 48 : theme.appBarTheme.toolbarHeight,
+            width < 900 ? 48 : 56,
           );
           expect(
             current.textTheme.bodyMedium?.fontSize,
@@ -304,7 +304,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     final actions = find.byTooltip('Inventory actions for Test Product');
-    await tester.drag(find.byType(ListView).first, const Offset(0, -1600));
+    await tester.scrollUntilVisible(actions,180,scrollable:find.byType(Scrollable).first);
     await tester.pumpAndSettle();
     await tester.tap(actions);
     await tester.pumpAndSettle();

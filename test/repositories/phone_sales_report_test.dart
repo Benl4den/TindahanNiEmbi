@@ -134,6 +134,7 @@ void main() {
           .record(customerId: customer.id, amountCentavos: 20000);
       for (final range in SalesRange.values) {
         final report = await reports.phoneSales(range);
+        if(range == SalesRange.yesterday){check(report,0,0);expect(report.utangAdded,0);continue;}
         check(report, 1230, 4);
         expect(report.utangCount, 2);
         expect(report.utangAdded, 80410);

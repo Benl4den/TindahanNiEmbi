@@ -92,7 +92,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       final preview = find.textContaining(note);
-      await tester.scrollUntilVisible(preview, 160);
+      await tester.scrollUntilVisible(preview, 160,scrollable:find.byType(Scrollable).first);
       expect(tester.widget<Text>(preview).maxLines, 1);
       expect(find.text('12:00 PM'), findsOneWidget);
       expect(find.textContaining('#00010'), findsNothing);

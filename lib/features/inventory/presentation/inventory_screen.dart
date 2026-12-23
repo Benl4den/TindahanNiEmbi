@@ -888,7 +888,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
         const SizedBox(height: 6),
         _tiles([
           metric(
-            'Inventory Cost',
+            'Current Inventory Cost',
             standardMoney(s.inventoryCostCentavos),
             'Owned stock at current purchase costs.',
             Colors.orange,
@@ -958,10 +958,9 @@ class _InventoryScreenState extends State<InventoryScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const SizedBox(height: 8),
-        Text(
-          'Inventory Health · Owned stock',
-          style: theme.textTheme.titleMedium,
-        ),
+        Text('Inventory Health', style: theme.textTheme.titleMedium),
+        const SizedBox(height: 2),
+        Text('Owned stock', style: theme.textTheme.bodySmall),
         const SizedBox(height: 6),
         _tiles([
           tile('Active', health.activeProducts, Colors.green),
@@ -1249,7 +1248,8 @@ class _InventoryScreenState extends State<InventoryScreen> {
     final costPerUnit =
         (product.purchasePriceCentavos * (value?.saleSize ?? 1) / packageSize)
             .round();
-    final unit = value?.saleUnit ?? product.baseUnitLabel;
+    final rawUnit = value?.saleUnit ?? product.baseUnitLabel;
+    final unit = rawUnit.toLowerCase() == 'pc' ? 'piece' : rawUnit;
     return Row(
       children: [
         Semantics(
@@ -1279,7 +1279,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
               ),
               Text(
                 owned
-                    ? 'Sell ${standardMoney(product.sellingPriceCentavos)} / $unit'
+                    ? 'Sell: ${standardMoney(product.sellingPriceCentavos)} / $unit'
                     : 'Default selling price ${standardMoney(product.sellingPriceCentavos)}',
               ),
               if (owned)

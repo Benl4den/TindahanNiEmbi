@@ -462,6 +462,10 @@ void main() {
     await t.tap(find.text('Record Supplier Payment').last);
     await t.pump();
     expect(find.textContaining('cannot exceed'), findsOneWidget);
+    await t.pumpAndSettle();
+    expect(repo.payable, 300);
+    await t.tap(find.text('Edit amount'));
+    await t.pumpAndSettle();
     await t.enterText(
       find.widgetWithText(TextField, 'Supplier Payment Amount'),
       '2',

@@ -70,6 +70,9 @@ class UtangCustomerScreen extends StatefulWidget {
 }
 
 class _UtangCustomerScreenState extends State<UtangCustomerScreen> {
+  // Keep the same editable field when the keyboard moves the tablet header
+  // between the fixed column and the scrolling list.
+  final _tabletSearchKey = GlobalKey();
   final q = TextEditingController();
   late Future<List<Customer>> list;
   late Future<List<Customer>> allCustomers;
@@ -195,6 +198,7 @@ class _UtangCustomerScreenState extends State<UtangCustomerScreen> {
             all: allCustomers,
             customers: list,
             search: q,
+            searchKey: phone ? null : _tabletSearchKey,
             phone: phone,
             onSearch: (value) => setState(() {
               list = value.trim().isEmpty

@@ -144,12 +144,7 @@ void main() {
         find.text('Sent from $walletName wallet: ₱500.00'),
         findsOneWidget,
       );
-      expect(
-        tester
-            .widget<FilledButton>(find.widgetWithText(FilledButton, 'Review'))
-            .onPressed,
-        isNull,
-      );
+      await tester.tap(find.text('Review'));await tester.pumpAndSettle();expect(services.calls,0);await tester.tap(find.text('Edit amount'));await tester.pumpAndSettle();
 
       services.balance = 49000;
       await tester.tap(find.text('Refresh balance'));
@@ -351,7 +346,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, 'Cash-In'));
       await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField).first, '1,000');
+      await tester.enterText(find.byType(TextField).first, '1000');
       await tester.tap(find.text('Review'));
       await tester.pumpAndSettle();
       expect(find.text('Review GCash Service'), findsOneWidget);

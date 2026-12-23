@@ -51,6 +51,7 @@ void main() {
           home: Scaffold(
             body: CashSaleScreen(
               embedded: true,
+              phoneShell: true,
               products: [rice],
               repository: sales,
               loadProducts: products.searchActive,

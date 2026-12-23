@@ -19,6 +19,45 @@ import 'package:tindahan_ni_embi/repositories/utang_repository.dart';
 void main() {
   sqfliteFfiInit();
 
+  testWidgets('tablet UTANG search keeps focus across keyboard resize', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(960, 720);
+    addTearDown(tester.view.reset);
+    final app = AppDatabase(factory: databaseFactoryFfi, databasePath: inMemoryDatabasePath);
+    addTearDown(app.close);
+    final db = (await tester.runAsync(() => app.database))!;
+    final customers = SqliteCustomerRepository(db);
+    await tester.runAsync(() async {
+      await customers.create(const CustomerDraft(fullName: 'Maria'));
+      await customers.create(const CustomerDraft(fullName: 'Juan'));
+    });
+    await tester.pumpWidget(MaterialApp(home: UtangCustomerScreen(
+      phoneShell: false,
+      customers: customers,
+      products: SqliteProductRepository(db),
+      utang: UtangRepository(db),
+      payments: PaymentRepository(db),
+    )));
+    Future<void> settle() async {
+      await tester.pump();
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+      await tester.pumpAndSettle();
+    }
+    await settle();
+    expect(find.text('Juan'), findsOneWidget);
+    await tester.showKeyboard(find.byType(TextField));
+    tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+    await tester.pumpAndSettle();
+    expect(tester.testTextInput.isVisible, isTrue);
+    tester.testTextInput.enterText('Mar');
+    await settle();
+    tester.view.resetViewInsets();
+    await tester.pumpAndSettle();
+    expect(find.text('Mar'), findsOneWidget);
+    expect(find.text('Maria'), findsOneWidget);
+    expect(find.text('Juan'), findsNothing);
+  });
+
   testWidgets(
     'phone checkout gives search a full row and keeps customer actions reachable',
     (tester) async {
@@ -197,7 +236,7 @@ void main() {
         find.text(size.width == 800 ? 'Add Customer' : 'Customers'),
         findsOneWidget,
       );
-      expect(find.text('Erwin'), findsOneWidget);
+      if(find.text('Erwin').evaluate().isEmpty){await tester.scrollUntilVisible(find.text('Erwin'),100,scrollable:find.byType(Scrollable).first);await tester.pumpAndSettle();}expect(find.text('Erwin'), findsOneWidget);
       if (size.width == 360) {
         expect(find.text('Erwin').hitTestable(), findsOneWidget);
         expect(

@@ -237,7 +237,7 @@ void main() {
     expect(
       find.text('Enter a valid amount at least equal to the amount borrowed.'),
       findsOneWidget,
-    );
+    ); await tester.pumpAndSettle();await tester.tap(find.text('Edit amount'));await tester.pumpAndSettle();
     await tester.enterText(
       find.widgetWithText(TextField, 'Amount borrowed'),
       '50',
@@ -254,7 +254,7 @@ void main() {
     expect((await tester.runAsync(() => LoanRepository(db).loans()))!, isEmpty);
     await tester.enterText(
       find.widgetWithText(TextField, 'Amount borrowed'),
-      '50,000',
+      '50000',
     );
     await tester.tap(find.text('Save Loan'));
     await tester.runAsync(

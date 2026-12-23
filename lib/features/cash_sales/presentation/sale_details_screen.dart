@@ -64,7 +64,10 @@ class SaleDetailsScreen extends StatelessWidget {
               ),
             ),
             const Divider(),
-            Text('${d.sale.itemCount} items', textAlign: TextAlign.right),
+            Text(
+              '${d.sale.itemCount} ${d.sale.itemCount == 1 ? 'item' : 'items'}',
+              textAlign: TextAlign.right,
+            ),
             Text(
               'Total: ${standardMoney(d.sale.totalCentavos)}',
               textAlign: TextAlign.right,
@@ -175,7 +178,7 @@ class SaleDetailsScreen extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'ORIGINAL — ${displayRecordReference(details.sale.reference)}\n${details.sale.itemCount} items • ${standardMoney(details.sale.totalCentavos)}',
+                      'ORIGINAL — ${displayRecordReference(details.sale.reference)}\n${details.sale.itemCount} ${details.sale.itemCount == 1 ? 'item' : 'items'} • ${standardMoney(details.sale.totalCentavos)}',
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                     const Divider(),

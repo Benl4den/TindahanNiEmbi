@@ -73,11 +73,11 @@ Future<bool> guideForm(FormState form) async {
   final invalid = form.validateGranularly();
   if (invalid.isEmpty) return true;
   final first = invalid.first;
-  final errors = invalid.map((f) => f.errorText).whereType<String>().toSet();
+  final error = first.errorText;
   await guideInput(
     first.context,
-    'Check your entries',
-    errors.join('\n\n'),
+    'Check this entry',
+    'Please correct this field.\n\n${error ?? 'Review this field and enter a valid value.'}',
     action: 'Fix now',
   );
   if (first.mounted) {

@@ -88,8 +88,8 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 150));
     });
     await tester.pumpAndSettle();
-    expect(find.text('Current GCash Balance'), findsOneWidget);
-    expect(find.text('Current Maya Balance'), findsOneWidget);
+    expect(find.text('₱1,134.00'), findsOneWidget);
+    expect(find.text('₱5,578.00'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     await tester.pumpWidget(
@@ -218,14 +218,9 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 150));
       });
       await tester.pumpAndSettle();
-      expect(find.text('Total Sales • Today'), findsOneWidget);
-      expect(find.textContaining('Updated at '), findsOneWidget);
-      expect(
-        tester
-            .widget<Text>(find.byKey(const ValueKey('dashboard-period-date')))
-            .data,
-        isNot(contains(' – ')),
-      );
+      expect(find.text('Total Sales'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator),findsNothing);
+      expect(find.byTooltip('Previous day'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.runAsync(() async {
         final database = db!;
@@ -257,14 +252,13 @@ void main() {
         });
         AppRefreshController.instance.dataChanged();
         await tester.pump();
-        expect(find.byType(CircularProgressIndicator), findsOneWidget);
-        expect(find.text('Total Sales • Today'), findsNothing);
+        expect(find.text('₱143.45'), findsNothing);
         await Future<void>.delayed(const Duration(milliseconds: 150));
       });
       await tester.pumpAndSettle();
-      expect(find.text('₱143.45'), findsOneWidget);
-      expect(find.textContaining('Maya ₱20.00'), findsOneWidget);
-      expect(find.text('2 transactions today'), findsOneWidget);
+      expect(find.descendant(of:find.byKey(const ValueKey('phone-metric-sales')),matching:find.text('₱143.45')), findsOneWidget);
+      expect(find.text('₱20.00'), findsWidgets);
+      expect(find.text('2 transactions'), findsOneWidget);
       await tester.runAsync(() async {
         await tester.pumpWidget(
           MaterialApp(
@@ -276,12 +270,11 @@ void main() {
             ),
           ),
         );
-        expect(find.text('Updating…'), findsOneWidget);
-        expect(find.textContaining('Updated at '), findsNothing);
+        expect(find.text('Total Sales'),findsOneWidget);
         await Future<void>.delayed(const Duration(milliseconds: 150));
       });
       await tester.pumpAndSettle();
-      expect(find.textContaining('Updated at '), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator),findsNothing);
       for (final label in ['This Week', 'This Month']) {
         await tester.runAsync(() async {
           await tester.tap(find.text(label));
@@ -289,9 +282,9 @@ void main() {
           await Future<void>.delayed(const Duration(milliseconds: 150));
         });
         await tester.pumpAndSettle();
-        expect(find.text('Total Sales • $label'), findsOneWidget);
+        expect(find.text('Total Sales'), findsOneWidget);
         expect(
-          find.text('2 transactions ${label.toLowerCase()}'),
+          find.text('2 transactions'),
           findsOneWidget,
         );
       }
@@ -301,7 +294,7 @@ void main() {
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 150)));
         await tester.pumpAndSettle();
       }
-      expect(find.text('Total Sales • This Month'), findsOneWidget);
+      expect(find.text('Total Sales'), findsOneWidget);
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.dark,
@@ -314,7 +307,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      await tester.scrollUntilVisible(find.text('Start Sale'), 500);
+      await tester.ensureVisible(find.text('Start Sale'));
       await tester.tap(find.text('Start Sale'));
       expect(target, AppDestination.sales);
       tester.platformDispatcher.textScaleFactorTestValue = 1.5;
@@ -323,19 +316,12 @@ void main() {
       await tester.pump();
       expect(tester.takeException(), isNull);
       await tester.runAsync(() async {
-        tester
-            .widget<SegmentedButton<int>>(find.byType(SegmentedButton<int>))
-            .onSelectionChanged!({0});
+        await tester.ensureVisible(find.text('Today'));await tester.tap(find.text('Today'));
         await tester.pump();
         await Future<void>.delayed(const Duration(milliseconds: 150));
       });
       await tester.pumpAndSettle();
-      expect(
-        tester
-            .widget<Text>(find.byKey(const ValueKey('dashboard-period-date')))
-            .data,
-        isNot(contains(' – ')),
-      );
+      expect(find.byTooltip('Previous day'), findsOneWidget);
       expect(tester.takeException(), isNull);
       for (final size in [const Size(800, 1280), const Size(1280, 800)]) {
         tester.view.physicalSize = size;

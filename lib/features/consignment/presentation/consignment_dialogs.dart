@@ -354,6 +354,13 @@ class _RemittanceDialogState extends State<RemittanceDialog> {
     final balance = widget.balances[party] ?? 0;
     if (saving) return;
     if (cents == null || cents <= 0 || cents > balance) {
+      if (mounted) {
+        setState(
+          () => error = cents != null && cents > balance
+              ? 'Payment cannot exceed the outstanding payable of ${money(balance)}.'
+              : 'Enter a payment up to ${money(balance)}.',
+        );
+      }
       final changed = await guidePayment(context, amount, cents, balance);
       if (mounted)
         setState(

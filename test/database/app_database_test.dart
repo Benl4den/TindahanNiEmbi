@@ -207,7 +207,7 @@ void main() {
 
     await expectLater(
       payments.record(customerId: customerId, amountCentavos: 1501),
-      throwsA(isA<DatabaseException>()),
+      throwsA(isA<StateError>().having((e) => e.message, 'message', contains('exceeds'))),
     );
     expect(await payments.balanceFor(customerId), 1500);
     expect(

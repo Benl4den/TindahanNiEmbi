@@ -85,7 +85,9 @@ class _FirstRunSetupState extends State<FirstRunSetup> {
       await guideInput(
         context,
         'Check store name',
-        validation,
+        validation == 'Enter your store name.'
+            ? 'Add a store name before continuing.'
+            : validation,
         controller: name,
         action: 'Edit name',
       );

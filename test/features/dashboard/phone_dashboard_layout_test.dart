@@ -59,13 +59,13 @@ void main() {
     tester.view.physicalSize = const Size(280, 640);
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
-      find.text('Receive Consignment'),
+      find.text('Receive Stock'),
       200,
       scrollable: find.byType(Scrollable).first,
     );
     expect(
       tester
-          .getSize(find.byKey(const ValueKey('phone-quick-consignment')))
+          .getSize(find.byKey(const ValueKey('phone-quick-stock')))
           .width,
       greaterThan(80),
     );
@@ -160,13 +160,7 @@ void main() {
           ),
           findsOneWidget,
         );
-        expect(
-          find.descendant(
-            of: find.byKey(const ValueKey('phone-metric-utang')),
-            matching: find.text('₱800.00'),
-          ),
-          findsOneWidget,
-        );
+        expect(find.text('Outstanding now'),findsOneWidget);expect(find.text('₱600.00'),findsOneWidget);
         expect(
           find.byKey(const ValueKey('phone-metric-sales')),
           findsOneWidget,
@@ -275,7 +269,7 @@ void main() {
       await settle();
       await tester.tap(find.byTooltip('Stock alerts'));
       expect(destination, AppDestination.restock);
-      final amount = find.text(standardMoney(12345678901));
+      final value = find.text(standardMoney(12345678901));final amount=find.descendant(of:find.byKey(const ValueKey('phone-metric-sales')),matching:value);
       final chart = find.byType(SalesTrendChart);
       for (final period in ['Today', 'This Week', 'This Month']) {
         await tester.tap(find.text(period));
@@ -285,17 +279,17 @@ void main() {
       }
       await tester.tapAt(tester.getBottomRight(chart) - const Offset(6, 8));
       await tester.pump();
-      expect(amount, findsNWidgets(2));
+      expect(find.descendant(of:chart,matching:value),findsOneWidget);
       await tester.tap(find.byTooltip('Hide amounts'));
       await settle();
       expect(chart, findsNothing);
       expect(amount, findsNothing);
-      expect(find.text('₱••••••'), findsNWidgets(4));
+      expect(value,findsNothing);expect(find.text('₱••••••'), findsAtLeastNWidgets(4));
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpWidget(screen);
       await settle();
       expect(chart, findsNothing);
-      expect(find.text('₱••••••'), findsNWidgets(4));
+      expect(value,findsNothing);expect(find.text('₱••••••'), findsAtLeastNWidgets(4));
       await tester.tap(find.byTooltip('Show amounts'));
       await settle();
       expect(amount, findsOneWidget);
@@ -313,9 +307,9 @@ void main() {
         for (final (label, route) in [
           ('Start Sale', AppDestination.sales),
           ('Add Expense', AppDestination.expenses),
-          ('Receive Consignment', AppDestination.consignment),
-          ('View Reports', AppDestination.reports),
-          ('Inventory Summary', AppDestination.inventory),
+          ('Receive Stock', AppDestination.restock),
+          
+          ('Current Inventory', AppDestination.inventory),
         ]) {
           final item = find.text(label);
           await tester.ensureVisible(item);

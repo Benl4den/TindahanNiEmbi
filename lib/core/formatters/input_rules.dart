@@ -10,7 +10,10 @@ String? customerNameIssue(String? text) {
 String? mobileIssue(String? text) {
   if (text == null || text.trim().isEmpty) return null;
   final value = text.replaceAll(RegExp(r'[ ()-]'), '');
-  return RegExp(r'^(?:0|\+63)9[0-9]{9}$').hasMatch(value)
+  // Older records may contain short contact entries (for example "0912").
+  // Accept those when entered or edited while still rejecting letters and
+  // implausibly long values. Do not force existing stores to rewrite contacts.
+  return RegExp(r'^(?:0|\+63)?[0-9]{4,15}$').hasMatch(value)
       ? null
-      : 'Use a Philippine mobile number like 09171234567 or +639171234567.';
+      : 'Enter 4–15 digits, optionally starting with +63. You can also leave this field blank.';
 }

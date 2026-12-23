@@ -13,6 +13,7 @@ class UtangAccountsLayout extends StatelessWidget {
     required this.all,
     required this.customers,
     required this.search,
+    this.searchKey,
     required this.onSearch,
     required this.onAdd,
     required this.onOpen,
@@ -26,6 +27,7 @@ class UtangAccountsLayout extends StatelessWidget {
   });
   final Future<List<Customer>> all, customers;
   final TextEditingController search;
+  final Key? searchKey;
   final ValueChanged<String> onSearch;
   final VoidCallback onAdd, onRetry;
   final ValueChanged<Customer> onOpen;
@@ -166,6 +168,7 @@ class UtangAccountsLayout extends StatelessWidget {
             LayoutBuilder(
               builder: (context, constraints) {
                 final field = TextField(
+                  key: searchKey,
                   controller: search,
                   onChanged: onSearch,
                   decoration: const InputDecoration(

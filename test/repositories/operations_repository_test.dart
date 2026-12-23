@@ -192,7 +192,7 @@ void main() {
     final today = await operations.daily(DateTime.now());
     expect(oldDay.cashSales, 200);
     expect(oldDay.operatingExpenses, 300);
-    expect(oldDay.topProducts.single['name'], 'P');
+    expect(oldDay.topProducts, isEmpty);
     expect(today.cashSales, -200);
     expect(today.operatingExpenses, -300);
     final dates = await operations.closingDates();

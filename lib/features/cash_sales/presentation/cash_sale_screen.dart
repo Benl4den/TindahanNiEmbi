@@ -1215,6 +1215,9 @@ class _State extends State<CashSaleScreen> {
                     style: Theme.of(context).textTheme.headlineLarge,
                   ),
                   Text(result.paymentMethod.label),
+                  Text(
+                    '${result.itemCount} ${result.itemCount == 1 ? 'item' : 'items'}',
+                  ),
                   const Divider(height: 32),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1966,6 +1969,10 @@ class _State extends State<CashSaleScreen> {
                     style: Theme.of(context).textTheme.headlineMedium,
                   ),
                   const Divider(height: 26),
+                  _successRow(
+                    'Items',
+                    '${result.itemCount} ${result.itemCount == 1 ? 'item' : 'items'}',
+                  ),
                   _successRow('Payment Method', result.paymentMethod.label),
                   _successRow('Date & Time', '$date $time'),
                 ],
@@ -1985,7 +1992,7 @@ class _State extends State<CashSaleScreen> {
               leading: const Icon(Icons.receipt_long_outlined),
               title: Text(money(result.totalCentavos)),
               subtitle: Text(
-                '${result.itemCount} items • ${result.paymentMethod.label} • $time',
+                '${result.itemCount} ${result.itemCount == 1 ? 'item' : 'items'} • ${result.paymentMethod.label} • $time',
               ),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => _showHistory(todayOnly: true),
@@ -3043,7 +3050,7 @@ class _State extends State<CashSaleScreen> {
                 Align(
                   alignment: Alignment.centerRight,
                   child: Text(
-                    '${entry.itemCount} items\nTotal: ${money(entry.totalCentavos)}',
+                    '${entry.itemCount} ${entry.itemCount == 1 ? 'item' : 'items'}\nTotal: ${money(entry.totalCentavos)}',
                     textAlign: TextAlign.right,
                   ),
                 ),

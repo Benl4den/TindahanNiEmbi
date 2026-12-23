@@ -51,8 +51,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Inventory Health'), findsOneWidget);
     expect(find.text('Current Inventory Cost'), findsOneWidget);
-    expect(find.text('Cost: ₱3.00 / piece'), findsOneWidget);
-    expect(find.text('Sell: ₱5.00 / piece'), findsOneWidget);
+    expect(find.text('Cost: ₱3.00 / Piece'), findsOneWidget);
+    expect(find.text('Sell: ₱5.00 / Piece'), findsOneWidget);
     expect(find.text('Search inventory'), findsOneWidget);
 
     expect(find.text('PRO'), findsNothing);

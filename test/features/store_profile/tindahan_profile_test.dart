@@ -128,7 +128,7 @@ void main() {
       await tester.enterText(name, '  ');
       await tester.tap(find.text('Save Changes'));
       await tester.pump();
-      expect(find.text('Enter your store name.'), findsOneWidget);
+      await tester.pumpAndSettle();await tester.tap(find.text('Edit name'));await tester.pumpAndSettle();expect(find.text('Enter your store name.'), findsOneWidget);
       await tester.enterText(name, 'a' * 61);
       await tester.pump();
       expect(tester.widget<TextField>(name).controller!.text.length, 60);

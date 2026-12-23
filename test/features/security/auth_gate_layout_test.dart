@@ -347,7 +347,7 @@ void main() {
       await fill(previous, next, '9999');
       await submit();
       expect(find.text('PINs do not match.'), findsOneWidget);
-      await fill('9999', next, next);
+      await tester.tap(find.text('Fix now'));await tester.pumpAndSettle();await fill('9999', next, next);
       await submit();
       expect(find.text('The current Owner PIN is incorrect.'), findsOneWidget);
       await fill(previous, next, next);
@@ -481,13 +481,13 @@ class _FirstSetupAuth extends AuthService {
 }
 
 Future<void> _completeFirstSetup(WidgetTester tester) async {
-  await tester.tap(find.text('Get Started'));
+  await tester.ensureVisible(find.text('Get Started'));await tester.pumpAndSettle();await tester.tap(find.text('Get Started'));
   await tester.pumpAndSettle();
   await tester.enterText(
     find.byKey(const ValueKey('first-run-store-name')),
     "Embi's Store",
   );
-  await tester.tap(find.text('Continue'));
+  await tester.ensureVisible(find.text('Continue'));await tester.pumpAndSettle();await tester.tap(find.text('Continue'));
   await _flushSqlite(tester);
   await tester.pumpAndSettle();
   await tester.enterText(
@@ -519,7 +519,7 @@ Future<void> _completeFirstSetup(WidgetTester tester) async {
         .onPressed,
     isNotNull,
   );
-  await tester.tap(find.text('Create PIN'));
+  await tester.ensureVisible(find.text('Create PIN'));await tester.pumpAndSettle();await tester.tap(find.text('Create PIN'));
   await _flushSqlite(tester);
   await tester.pumpAndSettle();
   expect(
@@ -530,7 +530,7 @@ Future<void> _completeFirstSetup(WidgetTester tester) async {
         .map((widget) => widget.data)
         .join(' | '),
   );
-  await tester.tap(find.text('Go to Dashboard'));
+  await tester.ensureVisible(find.text('Go to Dashboard'));await tester.pumpAndSettle();await tester.tap(find.text('Go to Dashboard'));
   await _flushSqlite(tester);
   await tester.pumpAndSettle();
 }

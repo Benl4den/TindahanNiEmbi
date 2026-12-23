@@ -140,51 +140,54 @@ void main() {
             .selected,
         isTrue,
       );
-      await resize(600, 960);
-      await tester.tap(find.byTooltip('Expand navigation'));
-      await tester.pumpAndSettle();
-      expect(find.byType(Drawer), findsOneWidget);
-      expect(
-        find.byTooltip('Collapse navigation').hitTestable(),
-        findsOneWidget,
-      );
-      await tester.tap(find.byTooltip('Collapse navigation'));
-      await tester.pumpAndSettle();
-      tester.view.viewInsets = const FakeViewPadding(bottom: 460);
-      await resize(640, 450);
-      expect(find.byType(NavigationBar), findsNothing);
-      tester.view.resetViewInsets();
-      await resize(480, 600);
-      expect(find.byType(NavigationBar), findsOneWidget);
-      tester.platformDispatcher.textScaleFactorTestValue = 1;
-      await resize(800, 1280);
-      await resize(900, 1000);
-      expect(find.text('Popular'), findsNothing);
-      expect(find.byType(NavigationBar), findsNothing);
-      expect(find.byTooltip('Collapse navigation'), findsOneWidget);
-      expect(find.text('1 item'), findsOneWidget);
-      await resize(900, 320);
-      await resize(1200, 800);
-      expect(find.text('1 products in cart'), findsOneWidget);
-      final expandedColumns = columns();
-      await tester.tap(find.byTooltip('Collapse navigation'));
-      await tester.pumpAndSettle();
-      expect(columns(), greaterThan(expandedColumns));
-      await resize(390, 844);
-      expect(tester.state(find.byType(CashSaleScreen)), same(originalPage));
-      expect(
-        tester.widget<TextField>(find.byType(TextField)).controller!.text,
-        'Coff',
-      );
-      tester.platformDispatcher.textScaleFactorTestValue = 1.6;
-      await resize(320, 640);
-      expect(columns(), 1);
-      await tester.tap(find.text('1 item'));
-      await tester.pumpAndSettle();
-      expect(find.text('₱10.00'), findsWidgets);
-      expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox.shrink());
-      await settleDatabase();
+      try {
+        await resize(600, 960);
+        await tester.tap(find.byTooltip('Expand navigation'));
+        await tester.pumpAndSettle();
+        expect(find.byType(Drawer), findsOneWidget);
+        expect(
+          find.byTooltip('Collapse navigation').hitTestable(),
+          findsOneWidget,
+        );
+        await tester.tap(find.byTooltip('Collapse navigation'));
+        await tester.pumpAndSettle();
+        tester.view.viewInsets = const FakeViewPadding(bottom: 460);
+        await resize(640, 450);
+        expect(find.byType(NavigationBar), findsNothing);
+        tester.view.resetViewInsets();
+        await resize(480, 600);
+        expect(find.byType(NavigationBar), findsOneWidget);
+        tester.platformDispatcher.textScaleFactorTestValue = 1;
+        await resize(800, 1280);
+        await resize(900, 1000);
+        expect(find.text('Popular'), findsOneWidget);
+        expect(find.byType(NavigationBar), findsNothing);
+        expect(find.byTooltip('Collapse navigation'), findsOneWidget);
+        expect(find.text('1 products in cart'), findsOneWidget);
+        await resize(900, 320);
+        await resize(1200, 800);
+        expect(find.text('1 products in cart'), findsOneWidget);
+        final expandedColumns = columns();
+        await tester.tap(find.byTooltip('Collapse navigation'));
+        await tester.pumpAndSettle();
+        expect(columns(), greaterThan(expandedColumns));
+        await resize(390, 844);
+        expect(tester.state(find.byType(CashSaleScreen)), same(originalPage));
+        expect(
+          tester.widget<TextField>(find.byType(TextField)).controller!.text,
+          'Coff',
+        );
+        tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+        await resize(320, 640);
+        expect(columns(), 1);
+        await tester.tap(find.text('1 item'));
+        await tester.pumpAndSettle();
+        expect(find.text('₱10.00'), findsWidgets);
+        expect(tester.takeException(), isNull);
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await settleDatabase();
+      }
     },
   );
 }

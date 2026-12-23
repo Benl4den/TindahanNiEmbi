@@ -90,12 +90,12 @@ void main() {
     await tester.tap(find.text('Continue'));
     await _flushSqlite(tester);
     await tester.pumpAndSettle();
-    expect(find.text('Enter your store name.'), findsOneWidget);
+    expect(find.text('Enter your store name.'), findsOneWidget); await tester.tap(find.text('Edit name'));await tester.pumpAndSettle();
     final nameField = find.byKey(const ValueKey('first-run-store-name'));
     await tester.enterText(nameField, '    ');
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
-    expect(find.text('Enter your store name.'), findsOneWidget);
+    expect(find.text('Enter your store name.'), findsOneWidget); await tester.tap(find.text('Edit name'));await tester.pumpAndSettle();
     await tester.enterText(nameField, 'a' * 61);
     await tester.pump();
     expect(
@@ -138,7 +138,7 @@ void main() {
     );
     await tester.enterText(pin, '12ab34');
     await tester.pump();
-    expect(tester.widget<TextField>(pin).controller!.text, '1234');
+    expect(tester.widget<TextField>(pin).controller!.text, isEmpty);await tester.pumpAndSettle();await tester.tap(find.text('Edit PIN'));await tester.pumpAndSettle();await tester.enterText(pin,'1234');
     await tester.enterText(confirm, '4321');
     await tester.pump();
     expect(find.text('PINs do not match'), findsOneWidget);

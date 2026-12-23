@@ -129,14 +129,7 @@ void main() {
           final amount = find.widgetWithText(TextFormField, 'Amount received');
           await tester.enterText(amount, '5');
           await tester.pump();
-          expect(
-            tester
-                .widget<FilledButton>(
-                  find.widgetWithText(FilledButton, 'Complete Sale'),
-                )
-                .onPressed,
-            isNull,
-          );
+          await tester.tap(find.text('Complete Sale'));await tester.pumpAndSettle();await tester.tap(find.text('Edit cash'));await tester.pumpAndSettle();expect(find.text('Review Sale'),findsOneWidget);
           await tester.enterText(amount, '20');
           await tester.pump();
           expect(find.text('Change: ₱10.00'), findsOneWidget);
