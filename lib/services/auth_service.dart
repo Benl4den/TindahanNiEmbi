@@ -61,7 +61,6 @@ class PermissionService {
   bool allows(UserRole role, AppPermission p) =>
       role == UserRole.owner ||
       const {
-        AppPermission.stockIn,
         AppPermission.utang,
         AppPermission.payment,
         AppPermission.cashSale,

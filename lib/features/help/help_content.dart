@@ -207,7 +207,9 @@ const helpArticles = <HelpArticle>[
     steps: [
       'Search for a product.',
       'Filter by In Stock, Low Stock, or Out of Stock.',
-      'Use View Movement History to check a product’s stock activity.',
+      'Open the product menu (⋮) for Movement History.',
+      'Owners can use Edit Price for selling prices and the next purchase cost. Use Price History to review changes.',
+      'Use Stock In for purchases. Use Adjust Stock to add, remove or set the actual count and record a reason.',
     ],
     notes: ['Consignment stock is separate from owned inventory value.'],
     keywords: ['stock quantity low out value profit'],

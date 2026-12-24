@@ -247,7 +247,10 @@ class _SelectaScreenState extends State<SelectaScreen> {
     final saved = await showPackageStockInDialog(
       context: context,
       product: p,
-      repository: ProductUnitRepository(widget.inventory.db),
+      repository: ProductUnitRepository(
+        widget.inventory.db,
+        actorRole: widget.inventory.actorRole,
+      ),
     );
     if (saved && mounted) _refresh();
   }
@@ -1037,7 +1040,7 @@ class _SelectaScreenState extends State<SelectaScreen> {
       SizedBox(
         height: 50,
         child: OutlinedButton.icon(
-          onPressed: () => _stockIn(p),
+          onPressed: widget.inventory.canAdjustStock ? () => _stockIn(p) : null,
           icon: const Icon(Icons.add_circle_outline, size: 19),
           label: const Text('Stock In'),
           style: OutlinedButton.styleFrom(

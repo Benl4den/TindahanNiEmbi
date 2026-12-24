@@ -35,7 +35,7 @@ void main() {
   tearDown(() => app.close());
 
   test('configures gallon and fixed Lapad portions', () async {
-    final units = ProductUnitRepository(db);
+    final units = ProductUnitRepository(db, actorRole: 'OWNER');
     await units.configure(
       productId: productId,
       baseUnit: BaseUnit.milliliter,
@@ -65,7 +65,7 @@ void main() {
   test(
     'receiving two gallons atomically posts 7570 mL with snapshot',
     () async {
-      final units = ProductUnitRepository(db);
+      final units = ProductUnitRepository(db, actorRole: 'OWNER');
       await units.configure(
         productId: productId,
         baseUnit: BaseUnit.milliliter,
@@ -104,7 +104,7 @@ void main() {
   );
 
   test('invalid package receiving changes nothing', () async {
-    final units = ProductUnitRepository(db);
+    final units = ProductUnitRepository(db, actorRole: 'OWNER');
     final before = await db.query('inventory_movements');
     await expectLater(
       units.receive(productId: productId, packageId: 999, packageCount: 1),

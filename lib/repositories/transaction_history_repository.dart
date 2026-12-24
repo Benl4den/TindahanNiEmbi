@@ -24,6 +24,17 @@ class TransactionHistoryRepository {
     int limit = 500,
     String search = '',
     DateTime? day,
+  }) => _recent(type: type, limit: limit, search: search, day: day);
+
+  Future<List<TransactionHistoryEntry>> dashboardActivity() =>
+      _recent(limit: 4, includeInventoryActivity: true);
+
+  Future<List<TransactionHistoryEntry>> _recent({
+    String type = 'ALL',
+    required int limit,
+    bool includeInventoryActivity = false,
+    String search = '',
+    DateTime? day,
   }) async {
     final start = day == null
         ? null
@@ -40,6 +51,7 @@ class TransactionHistoryRepository {
       UNION ALL SELECT g.id,'GCASH_SERVICE','GCash '||CASE WHEN g.service_type='CASH_IN' THEN 'Cash-In' ELSE 'Cash-Out' END||CASE WHEN g.status='REVERSAL' THEN ' Cancelled' ELSE '' END,g.customer_total_centavos,g.created_at,g.status,COALESCE(g.created_by_name_snapshot,a.actor_name,CASE COALESCE(g.created_by_role_snapshot,a.actor_role) WHEN 'OWNER' THEN 'Owner' WHEN 'STAFF' THEN 'Staff' ELSE 'Not recorded' END) FROM gcash_service_transactions g LEFT JOIN activity_logs a ON a.id=(SELECT MIN(id) FROM activity_logs WHERE related_entity_type='GCASH_SERVICE' AND related_entity_id=g.id)
       UNION ALL SELECT m.id,'MAYA_SERVICE','Maya '||CASE WHEN m.service_type='CASH_IN' THEN 'Cash-In' ELSE 'Cash-Out' END||CASE WHEN m.status='REVERSAL' THEN ' Cancelled' ELSE '' END,m.customer_total_centavos,m.created_at,m.status,COALESCE(m.created_by_name_snapshot,CASE m.created_by_role_snapshot WHEN 'OWNER' THEN 'Owner' WHEN 'STAFF' THEN 'Staff' ELSE 'Not recorded' END) FROM maya_service_transactions m
       UNION ALL SELECT b.id,'CONSIGNMENT','Received • '||p.name,b.units_received*b.unit_cost_centavos,b.received_at,'POSTED',COALESCE(a.actor_name,CASE a.actor_role WHEN 'OWNER' THEN 'Owner' WHEN 'STAFF' THEN 'Staff' ELSE 'Not recorded' END) FROM consignment_batches b JOIN products p ON p.id=b.product_id LEFT JOIN activity_logs a ON a.id=(SELECT MIN(id) FROM activity_logs WHERE related_entity_type='CONSIGNMENT_BATCH' AND related_entity_id=b.id)
+      ${includeInventoryActivity ? _inventoryActivity : ''}
     ) WHERE (?='ALL' OR type=?) AND instr(lower(title),lower(?))>0
       ${day == null ? '' : ' AND occurred>=? AND occurred<?'} ORDER BY occurred DESC,type,id DESC LIMIT ?''',
       [
@@ -64,6 +76,19 @@ class TransactionHistoryRepository {
         )
         .toList(growable: false);
   }
+
+  // Dashboard-only audit events have no payment or receipt.
+  static const _inventoryActivity = '''
+    UNION ALL SELECT id, 'INVENTORY',
+      CASE WHEN event_type='SPECIAL_INVENTORY_ASSIGNED'
+        AND description GLOB '* assigned to SELECTA'
+        THEN substr(description,1,length(description)-7) || 'Selecta Products'
+        ELSE description END,
+      0, created_at, 'POSTED', COALESCE(actor_name,'Not recorded')
+    FROM activity_logs
+    WHERE event_type IN ('SPECIAL_INVENTORY_ASSIGNED','INVENTORY_STOCK_IN')
+      AND description IS NOT NULL
+  ''';
 
   Future<Map<String, Object?>> details(TransactionHistoryEntry entry) async {
     switch (entry.type) {

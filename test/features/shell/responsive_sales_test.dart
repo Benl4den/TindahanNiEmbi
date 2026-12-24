@@ -41,6 +41,19 @@ void main() {
             minimumStockLevel: 1,
           ),
         );
+        for (var i = 0; i < 20; i++) {
+          await SqliteProductRepository(db).create(
+            ProductDraft(
+              categoryId: category.id,
+              name: 'Tea $i',
+              photoPath: '/missing',
+              purchasePriceCentavos: 500,
+              sellingPriceCentavos: 1000,
+              startingQuantity: 10,
+              minimumStockLevel: 1,
+            ),
+          );
+        }
         return db;
       }))!;
       Future<void> settleDatabase() async {
@@ -160,17 +173,36 @@ void main() {
         tester.platformDispatcher.textScaleFactorTestValue = 1;
         await resize(800, 1280);
         await resize(900, 1000);
+        await tester.tap(find.byTooltip('Expand navigation'));
+        await tester.pumpAndSettle();
         expect(find.text('Popular'), findsOneWidget);
         expect(find.byType(NavigationBar), findsNothing);
         expect(find.byTooltip('Collapse navigation'), findsOneWidget);
-        expect(find.text('1 products in cart'), findsOneWidget);
+        expect(find.text('1 product in cart'), findsOneWidget);
         await resize(900, 320);
         await resize(1200, 800);
-        expect(find.text('1 products in cart'), findsOneWidget);
+        expect(find.text('1 product in cart'), findsOneWidget);
         final expandedColumns = columns();
         await tester.tap(find.byTooltip('Collapse navigation'));
         await tester.pumpAndSettle();
         expect(columns(), greaterThan(expandedColumns));
+        await tester.enterText(find.byType(TextField), '');
+        await tester.pumpAndSettle();
+        final search = tester.getTopLeft(find.byType(TextField));
+        final checkout = tester.getTopLeft(find.text('Review & Complete Sale'));
+        final start = tester.getTopLeft(find.text('Tea 1'));
+        await tester.drag(find.text('Tea 1'), const Offset(0, -220));
+        await tester.pumpAndSettle();
+        expect(tester.getTopLeft(find.byType(TextField)), search);
+        expect(
+          tester.getTopLeft(find.text('Review & Complete Sale')),
+          checkout,
+        );
+        if (find.text('Tea 1').evaluate().isNotEmpty) {
+          expect(tester.getTopLeft(find.text('Tea 1')).dy, lessThan(start.dy));
+        }
+        await tester.enterText(find.byType(TextField), 'Coff');
+        await tester.pumpAndSettle();
         await resize(390, 844);
         expect(tester.state(find.byType(CashSaleScreen)), same(originalPage));
         expect(

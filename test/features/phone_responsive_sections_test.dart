@@ -262,7 +262,7 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('Correct Stock controls fit on a 280dp phone', (tester) async {
+  testWidgets('Adjust Stock controls fit on a 280dp phone', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(280, 640);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -308,7 +308,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(actions);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Correct Stock'));
+    await tester.tap(find.text('Adjust Stock'));
     await tester.pumpAndSettle();
     expect(find.text('Stock correction'), findsOneWidget);
     expect(find.byType(DropdownButtonFormField<bool>), findsOneWidget);

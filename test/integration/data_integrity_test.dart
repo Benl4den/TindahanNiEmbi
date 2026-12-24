@@ -45,7 +45,10 @@ void main() {
             minimumStockLevel: 2,
           ),
         );
-    await InventoryRepository(db).stockIn(productId: a.id, quantity: 5);
+    await InventoryRepository(
+      db,
+      actorRole: 'OWNER',
+    ).stockIn(productId: a.id, quantity: 5);
     final customer = await SqliteCustomerRepository(db)
         .create(const CustomerDraft(fullName: 'Juan'));
     await UtangRepository(db).save(

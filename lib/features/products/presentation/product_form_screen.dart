@@ -61,7 +61,6 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
   String? _photoPath;
   bool _saving = false;
   ProductUnitConfiguration? _units;
-  late bool _unitsLoading;
   late bool _categoryLocked;
   bool _processingPhoto = false;
   bool _saved = false;
@@ -96,23 +95,6 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
         _categoryId != null;
     _photoPath = product?.photoPath;
     _originalPhotoPath = _photoPath;
-    _unitsLoading =
-        product != null && widget.repository is SqliteProductRepository;
-    if (product != null && widget.repository is SqliteProductRepository) {
-      (widget.repository as SqliteProductRepository)
-          .unitConfiguration(product.id)
-          .then((value) {
-            if (mounted) {
-              setState(() {
-                _units = value;
-                _unitsLoading = false;
-              });
-            }
-          })
-          .catchError((Object _) {
-            if (mounted) setState(() => _unitsLoading = false);
-          });
-    }
   }
 
   @override
@@ -180,7 +162,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
 
   Future<void> _save() async {
     if (_photoPath == null) return _message(AppStrings.photoRequired);
-    if (_unitsLoading || _units == null) {
+    if (widget.product == null && _units == null) {
       return _message(
         'Units and packaging are still loading. Please try again.',
       );
@@ -211,35 +193,37 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                 controller: _name,
                 suggestion: 'Continue',
               ) ||
-              !mounted)
+              !mounted) {
             return;
+          }
         }
       }
-      final package = _units!.purchasePackages
-          .where((p) => p.isDefault)
-          .firstOrNull;
-      final cost = _money(_purchase.text);
-      if (package != null && cost != null && package.baseQuantity > 0) {
-        final below = _units!.sellingOptions
-            .where(
-              (o) =>
-                  o.priceCentavos * package.baseQuantity <
-                  cost * o.baseQuantity,
-            )
-            .firstOrNull;
-        if (below != null &&
-            (!await guideInput(
-                  context,
-                  'Selling below cost',
-                  '${below.name} sells for ${standardMoney(below.priceCentavos)}. Estimated cost per selling unit is ${standardMoney((cost * below.baseQuantity / package.baseQuantity).round())}. Review the package size and price.',
-                  action: 'Review price',
-                  suggestion: 'Save anyway',
-                  controller: _selling,
-                ) ||
-                !mounted))
-          return;
-      }
       if (existing == null) {
+        final package = _units!.purchasePackages
+            .where((p) => p.isDefault)
+            .firstOrNull;
+        final cost = _money(_purchase.text);
+        if (package != null && cost != null && package.baseQuantity > 0) {
+          final below = _units!.sellingOptions
+              .where(
+                (o) =>
+                    o.priceCentavos * package.baseQuantity <
+                    cost * o.baseQuantity,
+              )
+              .firstOrNull;
+          if (below != null &&
+              (!await guideInput(
+                    context,
+                    'Selling below cost',
+                    '${below.name} sells for ${standardMoney(below.priceCentavos)}. Estimated cost per selling unit is ${standardMoney((cost * below.baseQuantity / package.baseQuantity).round())}. Review the package size and price.',
+                    action: 'Review price',
+                    suggestion: 'Save anyway',
+                    controller: _selling,
+                  ) ||
+                  !mounted)) {
+            return;
+          }
+        }
         final draft = ProductDraft(
           categoryId: _categoryId!,
           name: _name.text,
@@ -261,24 +245,33 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
         final saved = await widget.repository.create(draft);
         widget.onSaved?.call(saved);
       } else {
-        final saved = await widget.repository.update(
-          Product(
-            id: existing.id,
-            categoryId: _categoryId!,
-            name: _name.text,
-            photoPath: _photoPath!,
-            purchasePriceCentavos: _money(_purchase.text)!,
-            sellingPriceCentavos: _money(_selling.text)!,
-            currentQuantity: existing.currentQuantity,
-            minimumStockLevel: _whole(_minimum.text)!,
-            isArchived: existing.isArchived,
-            createdAt: existing.createdAt,
-            updatedAt: existing.updatedAt,
-            baseUnitCode: existing.baseUnitCode,
-            baseUnitLabel: existing.baseUnitLabel,
-            unitConfiguration: _units,
-          ),
-        );
+        final repo = widget.repository;
+        final saved = repo is SqliteProductRepository
+            ? await repo.updateDetails(
+                existing,
+                name: _name.text,
+                categoryId: _categoryId!,
+                photoPath: _photoPath!,
+                minimum: _whole(_minimum.text)!,
+              )
+            : await repo.update(
+                Product(
+                  id: existing.id,
+                  name: _name.text,
+                  categoryId: _categoryId!,
+                  photoPath: _photoPath!,
+                  minimumStockLevel: _whole(_minimum.text)!,
+                  purchasePriceCentavos: existing.purchasePriceCentavos,
+                  sellingPriceCentavos: existing.sellingPriceCentavos,
+                  currentQuantity: existing.currentQuantity,
+                  isArchived: existing.isArchived,
+                  createdAt: existing.createdAt,
+                  updatedAt: existing.updatedAt,
+                  baseUnitCode: existing.baseUnitCode,
+                  baseUnitLabel: existing.baseUnitLabel,
+                  unitConfiguration: existing.unitConfiguration,
+                ),
+              );
         widget.onSaved?.call(saved);
         final original = _originalPhotoPath;
         if (original != null && original != _photoPath) {
@@ -288,13 +281,14 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
       _saved = true;
       if (mounted) Navigator.pop(context, true);
     } on InvalidProductException catch (error) {
-      if (mounted)
+      if (mounted) {
         await guideInput(
           context,
           'Check product details',
           error.message,
           action: 'Review product',
         );
+      }
     } catch (_) {
       if (mounted) _message(AppStrings.couldNotSave);
     } finally {
@@ -513,54 +507,49 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                                   : null,
                             ),
                           const SizedBox(height: 16),
-                          if (!_usesSmartPackaging)
-                            LayoutBuilder(
-                              builder: (_, constraints) =>
-                                  constraints.maxWidth < 420
-                                  ? Column(
-                                      children: [
-                                        _field(
-                                          _purchase,
-                                          AppStrings.piecePurchasePrice,
-                                          money: true,
-                                        ),
-                                        const SizedBox(height: 16),
-                                        _field(
-                                          _selling,
-                                          AppStrings.sellingPrice,
-                                          money: true,
-                                          onChanged: (_) => setState(() {}),
-                                        ),
-                                      ],
-                                    )
-                                  : Row(
-                                      children: [
-                                        Expanded(
-                                          child: _field(
+                          if (widget.product == null) ...[
+                            if (!_usesSmartPackaging)
+                              LayoutBuilder(
+                                builder: (_, constraints) =>
+                                    constraints.maxWidth < 420
+                                    ? Column(
+                                        children: [
+                                          _field(
                                             _purchase,
                                             AppStrings.piecePurchasePrice,
                                             money: true,
                                           ),
-                                        ),
-                                        const SizedBox(width: 16),
-                                        Expanded(
-                                          child: _field(
+                                          const SizedBox(height: 16),
+                                          _field(
                                             _selling,
                                             AppStrings.sellingPrice,
                                             money: true,
                                             onChanged: (_) => setState(() {}),
                                           ),
-                                        ),
-                                      ],
-                                    ),
-                            ),
-                          const SizedBox(height: 22),
-                          if (_unitsLoading)
-                            const Padding(
-                              padding: EdgeInsets.all(24),
-                              child: Center(child: CircularProgressIndicator()),
-                            )
-                          else
+                                        ],
+                                      )
+                                    : Row(
+                                        children: [
+                                          Expanded(
+                                            child: _field(
+                                              _purchase,
+                                              AppStrings.piecePurchasePrice,
+                                              money: true,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 16),
+                                          Expanded(
+                                            child: _field(
+                                              _selling,
+                                              AppStrings.sellingPrice,
+                                              money: true,
+                                              onChanged: (_) => setState(() {}),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                              ),
+                            const SizedBox(height: 22),
                             SmartPackagingEditor(
                               key: ValueKey(
                                 'units-${_categoryId ?? 0}-${_units == null ? 'preset' : 'loaded'}',
@@ -614,7 +603,8 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                                 );
                               },
                             ),
-                          const SizedBox(height: 16),
+                            const SizedBox(height: 16),
+                          ],
                           LayoutBuilder(
                             builder: (_, constraints) {
                               final hasStartingStock =
@@ -649,9 +639,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                           if (widget.product != null) ...[
                             const SizedBox(height: 10),
                             Text(
-                              'Current inventory: ${_friendlyStock(widget.product!)}. '
-                              'Changing package size does not change stock already received. '
-                              'Use Inventory Adjustment to correct it.',
+                              'Stock unit: ${widget.product!.baseUnitLabel}. Manage prices and stock in Inventory.',
                               style: Theme.of(context).textTheme.bodyMedium,
                             ),
                           ],
@@ -660,7 +648,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                     ),
                     const SizedBox(height: 24),
                     FilledButton(
-                      onPressed: _saving || _unitsLoading ? null : _save,
+                      onPressed: _saving ? null : _save,
                       style: FilledButton.styleFrom(
                         minimumSize: const Size.fromHeight(68),
                       ),
@@ -751,19 +739,4 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     return const {'rice', 'cooking oil'}.contains(name) ||
         ProductUnitPreset.isCigaretteCategory(name ?? '');
   }
-
-  String _friendlyStock(Product product) {
-    if (product.baseUnitCode == 'GRAM' && product.currentQuantity >= 1000) {
-      return '${_trimDecimal(product.currentQuantity / 1000)} kg';
-    }
-    if (product.baseUnitCode == 'MILLILITER' &&
-        product.currentQuantity >= 1000) {
-      return '${_trimDecimal(product.currentQuantity / 1000)} L';
-    }
-    return '${product.currentQuantity} ${product.baseUnitLabel}';
-  }
-
-  String _trimDecimal(double value) => value == value.roundToDouble()
-      ? value.toInt().toString()
-      : value.toStringAsFixed(3).replaceFirst(RegExp(r'0+$'), '');
 }

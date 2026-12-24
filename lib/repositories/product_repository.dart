@@ -1,9 +1,17 @@
+import 'owner_prices.dart';
+import '../core/formatters/number_format.dart';
+
 import 'package:sqflite/sqflite.dart';
 
 import '../models/product.dart';
 import '../models/product_unit.dart';
 import 'product_insights_repository.dart';
 import '../services/app_refresh_controller.dart';
+
+class PriceReviewRequired implements Exception {
+  const PriceReviewRequired(this.changes);
+  final String changes;
+}
 
 class InvalidProductException implements Exception {
   const InvalidProductException(this.message);
@@ -324,8 +332,12 @@ class SqliteProductRepository implements ProductRepository {
   }
 
   @override
-  Future<Product> update(Product product) async {
-    if (actorRole == 'STAFF') throw StateError('Owner permission required.');
+  Future<Product> update(
+    Product product, {
+    String? reason,
+    String? reviewed,
+  }) async {
+    if (actorRole != 'OWNER') throw StateError('Owner permission required.');
     final name = _normalizeName(product.name);
     _nonnegative([
       product.purchasePriceCentavos,
@@ -345,7 +357,12 @@ class SqliteProductRepository implements ProductRepository {
       _database.transaction((txn) async {
         final currentCategory = (await txn.query(
           'products',
-          columns: ['category_id'],
+          columns: [
+            'category_id',
+            'purchase_price_centavos',
+            'current_quantity',
+            'updated_at',
+          ],
           where: 'id=?',
           whereArgs: [product.id],
           limit: 1,
@@ -390,13 +407,85 @@ class SqliteProductRepository implements ProductRepository {
                 .singleWhere((x) => x.isDefault)
                 .priceCentavos ??
             product.sellingPriceCentavos;
+        var cost = product.purchasePriceCentavos;
+        {
+          if (!DateTime.parse(currentCategory['updated_at'] as String)
+              .isAtSameMomentAs(product.updatedAt)) {
+            throw const InvalidProductException(
+              'Product changed. Reopen it before editing.',
+            );
+          }
+          final oldCost = currentCategory['purchase_price_centavos'] as int;
+          final previous = await txn.query(
+            'product_purchase_packages',
+            where: 'product_id=? AND is_archived=0 AND is_default=1',
+            whereArgs: [product.id],
+          );
+          final oldSize = previous.firstOrNull?['base_quantity'] as int? ?? 1;
+          final size =
+              units?.purchasePackages
+                  .singleWhere((x) => x.isDefault)
+                  .baseQuantity ??
+              oldSize;
+          if (size != oldSize && currentCategory['current_quantity'] != 0) {
+            throw const InvalidProductException(
+              'Keep the same purchase package size while stock remains.',
+            );
+          }
+          final planned =
+              await nextPurchase(txn, product.id, oldSize) ?? oldCost;
+          final changes = <String>[];
+          if (cost != planned || size != oldSize) {
+            changes.add(
+              'Next purchase ($oldSize → $size base units): ${standardMoney(planned)} → ${standardMoney(cost)}',
+            );
+            await setNextPurchase(txn, product.id, size, cost, now);
+          }
+          cost = oldCost;
+          final oldOptions = (await txn.query(
+            'product_selling_options',
+            where: 'product_id=? AND is_archived=0',
+            whereArgs: [product.id],
+          )).map(SellingOption.fromMap).toList();
+          final prices = {
+            for (final option
+                in units?.sellingOptions ?? <SellingOptionDraft>[])
+              option.name.trim().toLowerCase(): option,
+          };
+          for (final old in oldOptions) {
+            final next = prices.remove(old.name.toLowerCase());
+            final price = units == null
+                ? (old.isDefault ? authoritativePrice : old.priceCentavos)
+                : next?.priceCentavos;
+            if (price != old.priceCentavos ||
+                (next != null && next.baseQuantity != old.baseQuantity)) {
+              changes.add(
+                'Sell / ${old.name}: ${standardMoney(old.priceCentavos)} for ${old.baseQuantity} → ${price == null ? "removed" : "${standardMoney(price)} for ${next?.baseQuantity ?? old.baseQuantity}"}',
+              );
+            }
+          }
+          for (final option in prices.values) {
+            changes.add(
+              'Sell / ${option.name}: added at ${standardMoney(option.priceCentavos)} for ${option.baseQuantity}',
+            );
+          }
+          if (changes.isNotEmpty) {
+            final summary = changes.join('\n');
+            if (reason == null ||
+                reason.trim().isEmpty ||
+                reviewed != summary) {
+              throw PriceReviewRequired(summary);
+            }
+            await logPrices(txn, product.id, name, changes, reason.trim(), now);
+          }
+        }
         final changed = await txn.update(
           'products',
           {
             'category_id': product.categoryId,
             'name': name,
             'photo_path': product.photoPath,
-            'purchase_price_centavos': product.purchasePriceCentavos,
+            'purchase_price_centavos': cost,
             'selling_price_centavos': authoritativePrice,
             'minimum_stock_level': product.minimumStockLevel,
             'updated_at': now,
@@ -545,6 +634,64 @@ class SqliteProductRepository implements ProductRepository {
       .replaceAll(r'\', r'\\')
       .replaceAll('%', r'\%')
       .replaceAll('_', r'\_');
+
+  /// Editing product details must never replace unit IDs or reprice stock.
+  Future<Product> updateDetails(
+    Product original, {
+    required String name,
+    required int categoryId,
+    required String photoPath,
+    required int minimum,
+  }) async {
+    if (actorRole != 'OWNER') throw StateError('Owner permission required.');
+    final normalized = _normalizeName(name);
+    _nonnegative([minimum]);
+    if (photoPath.trim().isEmpty) {
+      throw const InvalidProductException('Product photo is required.');
+    }
+    return AppRefreshController.instance.after(
+      _database.transaction((tx) async {
+        final row = (await tx.query(
+          'products',
+          where: 'id=? AND is_archived=0',
+          whereArgs: [original.id],
+        )).firstOrNull;
+        if (row == null ||
+            !DateTime.parse(row['updated_at'] as String)
+                .isAtSameMomentAs(original.updatedAt)) {
+          throw const InvalidProductException(
+            'Product changed. Reopen it before editing.',
+          );
+        }
+        if (categoryId != row['category_id']) {
+          await _requireActiveCategory(tx, categoryId);
+        }
+        final now = DateTime.now().toUtc().toIso8601String();
+        final changes = {
+          'name': normalized,
+          'photo_path': photoPath,
+          'category_id': categoryId,
+          'minimum_stock_level': minimum,
+          'updated_at': now,
+        };
+        await tx.update(
+          'products',
+          changes,
+          where: 'id=?',
+          whereArgs: [original.id],
+        );
+        await tx.insert('activity_logs', {
+          'event_type': 'PRODUCT_EDITED',
+          'description': 'Product details edited — $normalized',
+          'actor_role': actorRole,
+          'related_entity_type': 'PRODUCT',
+          'related_entity_id': original.id,
+          'created_at': now,
+        });
+        return Product.fromMap({...row, ...changes});
+      }),
+    );
+  }
 
   Future<ProductUnitConfiguration> unitConfiguration(int productId) async {
     final product = (await _database.query(

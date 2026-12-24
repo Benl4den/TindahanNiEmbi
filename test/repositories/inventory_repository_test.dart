@@ -1,3 +1,5 @@
+import 'package:tindahan_ni_embi/repositories/owner_prices.dart';
+import 'package:tindahan_ni_embi/repositories/product_unit_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:tindahan_ni_embi/database/app_database.dart';
@@ -60,7 +62,9 @@ void main() {
           .purchasingSummary(current);
       expect(history.hasIncompletePurchaseHistory, isTrue);
       expect(history.unpricedPurchaseQuantity, 1);
-      expect((await inventory.ownedSummary()).inventoryCostCentavos, 3500);
+      // Five paid units and one free unit. The unpriced unit keeps the rounded average.
+      expect(current.purchasePriceCentavos, (2500 / 6).round());
+      expect((await inventory.ownedSummary()).inventoryCostCentavos, 7 * 417);
     },
   );
 
@@ -83,7 +87,59 @@ void main() {
       history.map((m) => m.type),
       containsAll(['INITIAL_STOCK', 'STOCK_IN', 'ADJUSTMENT_OUT']),
     );
-    expect(await inventory.inventoryValueCentavos(), 3500);
+    expect(current.purchasePriceCentavos, ((5 * 500 + 4 * 600) / 9).round());
+    expect(await inventory.inventoryValueCentavos(), 7 * 544);
+    expect(history.first.actorRole, 'OWNER');
+    expect(
+      (await InventoryRepository(
+        db,
+        actorRole: 'STAFF',
+      ).history()).any((m) => m.type == 'ADJUSTMENT_OUT'),
+      isFalse,
+    );
+  });
+
+  test('only an owner can change prices and receive new stock', () async {
+    final prices = OwnerPrices(db, 'OWNER');
+    final sheet = await prices.read(product.id);
+    final units = ProductUnitRepository(db, actorRole: 'OWNER');
+    final package = (await units.purchasePackages(product.id)).single;
+    for (final role in ['STAFF', null]) {
+      final denied = OwnerPrices(db, role);
+      await expectLater(
+        denied.save(sheet, 700, [900], 'supplier'),
+        throwsStateError,
+      );
+      await expectLater(denied.history(product.id), throwsStateError);
+      await expectLater(
+        ProductUnitRepository(db, actorRole: role).receive(
+          productId: product.id,
+          packageId: package.id,
+          packageCount: 5,
+          packageCostCentavos: 700,
+        ),
+        throwsStateError,
+      );
+    }
+    await prices.save(sheet, 700, [900], 'supplier');
+    expect(
+      (await prices.history(product.id)).single['description'],
+      contains('supplier'),
+    );
+    expect((await prices.read(product.id)).cost, 700);
+    expect((await inventory.current()).single.sellingPriceCentavos, 900);
+    expect(await inventory.inventoryValueCentavos(), 2500);
+    await expectLater(
+      prices.save(sheet, 800, [1000], 'stale'),
+      throwsStateError,
+    );
+    await units.receive(
+      productId: product.id,
+      packageId: package.id,
+      packageCount: 5,
+      packageCostCentavos: 700,
+    );
+    expect(await inventory.inventoryValueCentavos(), 6000);
   });
 
   test('staff and missing roles cannot correct stock', () async {

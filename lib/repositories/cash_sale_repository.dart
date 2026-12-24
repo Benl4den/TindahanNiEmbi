@@ -1,3 +1,5 @@
+import 'checkout_products.dart';
+
 import 'package:sqflite/sqflite.dart';
 
 import '../core/formatters/number_format.dart';
@@ -88,26 +90,16 @@ class CashSaleRepository {
         >[];
     final requiredByProduct = <int, int>{};
     var total = 0;
+    final catalog = await CheckoutProducts.load(tx, items);
     for (final i in items) {
-      final rows = await tx.query(
-        'products',
-        where: 'id=? AND is_archived=0',
-        whereArgs: [i.productId],
-        limit: 1,
-      );
-      if (rows.isEmpty) throw StateError('Product unavailable');
-      final row = rows.single, stock = row['current_quantity']! as int;
+      final row = catalog.products[i.productId];
+      if (row == null) throw StateError('Product unavailable');
+      final stock = row['current_quantity']! as int;
       if (i.quantityScale <= 0 || i.baseQuantityPerUnit <= 0) {
         throw ArgumentError('Invalid selling quantity.');
       }
       if (i.sellingOptionId != null) {
-        final option = await tx.query(
-          'product_selling_options',
-          where: 'id=? AND product_id=? AND is_archived=0',
-          whereArgs: [i.sellingOptionId, i.productId],
-          limit: 1,
-        );
-        if (option.isEmpty) {
+        if (catalog.options[i.sellingOptionId] != i.productId) {
           throw StateError(
             'The selected selling option is no longer available.',
           );

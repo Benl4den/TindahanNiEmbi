@@ -56,7 +56,10 @@ class _State extends State<RestockScreen> {
     final saved = await showPackageStockInDialog(
       context: context,
       product: item.product,
-      repository: ProductUnitRepository(widget.inventory.db),
+      repository: ProductUnitRepository(
+        widget.inventory.db,
+        actorRole: widget.inventory.actorRole,
+      ),
       suggestedBaseQuantity: item.suggested,
       tabletRestock: !PhoneTheme.isPhone(context),
     );
@@ -294,7 +297,7 @@ class _State extends State<RestockScreen> {
       ],
     );
     final action = FilledButton.tonal(
-      onPressed: () => stock(item),
+      onPressed: widget.inventory.canAdjustStock ? () => stock(item) : null,
       child: Text(item.isConsignment ? 'Receive Consignment' : 'Stock In'),
     );
     return Card(
@@ -485,7 +488,9 @@ class _State extends State<RestockScreen> {
               ),
               const SizedBox(height: 8),
               FilledButton(
-                onPressed: () => stock(item),
+                onPressed: widget.inventory.canAdjustStock
+                    ? () => stock(item)
+                    : null,
                 child: Text(
                   item.isConsignment ? 'Receive Consignment' : 'Stock In',
                 ),

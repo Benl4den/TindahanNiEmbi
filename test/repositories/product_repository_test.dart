@@ -1,3 +1,4 @@
+import 'package:tindahan_ni_embi/repositories/owner_prices.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:tindahan_ni_embi/database/app_database.dart';
@@ -45,6 +46,49 @@ void main() {
   );
 
   test(
+    'owner detail changes preserve prices, movements and unit records',
+    () async {
+      final product = await products.create(draft(stock: 10));
+      final category = await categories.create('Other');
+      final tables = [
+        'product_purchase_packages',
+        'product_selling_options',
+        'inventory_movements',
+      ];
+      final before = {for (final t in tables) t: await database.query(t)};
+      final saved = await SqliteProductRepository(database, actorRole: 'OWNER')
+          .updateDetails(
+            product,
+            name: 'Coffee',
+            categoryId: category.id,
+            photoPath: '/coffee.jpg',
+            minimum: 6,
+          );
+      expect(
+        [
+          saved.name,
+          saved.photoPath,
+          saved.categoryId,
+          saved.minimumStockLevel,
+        ],
+        ['Coffee', '/coffee.jpg', category.id, 6],
+      );
+      final row = (await database.query('products')).single;
+      expect(
+        [
+          row['current_quantity'],
+          row['purchase_price_centavos'],
+          row['selling_price_centavos'],
+        ],
+        [10, 500, 900],
+      );
+      for (final t in tables) {
+        expect(await database.query(t), before[t]);
+      }
+    },
+  );
+
+  test(
     'creates at zero then posts starting stock through INITIAL_STOCK',
     () async {
       final zero = await products.create(draft());
@@ -85,8 +129,10 @@ void main() {
 
   test('purchasing summary keeps lifetime cost after stock changes', () async {
     final product = await products.create(draft(stock: 10));
-    await InventoryRepository(database)
-        .stockIn(productId: product.id, quantity: 10, unitCostCentavos: 700);
+    await InventoryRepository(
+      database,
+      actorRole: 'OWNER',
+    ).stockIn(productId: product.id, quantity: 10, unitCostCentavos: 700);
     await database.transaction((tx) async {
       final movement = await tx.insert('inventory_movements', {
         'inventory_transaction_id': await tx.insert('inventory_transactions', {
@@ -186,20 +232,12 @@ void main() {
           items: [UtangItemDraft(productId: product.id, quantity: 1)],
         ),
       );
-      await products.update(
-        Product(
-          id: product.id,
-          categoryId: product.categoryId,
-          name: product.name,
-          photoPath: product.photoPath,
-          purchasePriceCentavos: product.purchasePriceCentavos,
-          sellingPriceCentavos: 1200,
-          currentQuantity: 4,
-          minimumStockLevel: product.minimumStockLevel,
-          isArchived: false,
-          createdAt: product.createdAt,
-          updatedAt: product.updatedAt,
-        ),
+      final prices = OwnerPrices(database, 'OWNER');
+      final sheet = await prices.read(product.id);
+      await prices.save(sheet, sheet.cost, [1200], 'Supplier increase');
+      expect(
+        (await prices.read(product.id)).options.single.priceCentavos,
+        1200,
       );
       await products.archive(product.id);
       final item = (await database.query(

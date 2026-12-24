@@ -461,3 +461,100 @@ class SaleDetailsScreen extends StatelessWidget {
     if (done == true && context.mounted) Navigator.pop(context, true);
   }
 }
+
+String saleWhen(BuildContext context, DateTime value) {
+  final now = DateTime.now(),
+      sameDay =
+          now.year == value.year &&
+          now.month == value.month &&
+          now.day == value.day;
+  final time = MaterialLocalizations.of(context)
+      .formatTimeOfDay(TimeOfDay.fromDateTime(value));
+  return '${sameDay ? 'Today' : MaterialLocalizations.of(context).formatShortDate(value)} • $time';
+}
+
+Future<void> showSaleReceipt(
+  BuildContext context,
+  CashSaleRepository repository,
+  SalesHistoryEntry entry, {
+  ReversalRepository? reversals,
+}) async {
+  if (!entry.isUtang) {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => Dialog(
+        insetPadding: const EdgeInsets.all(16),
+        clipBehavior: Clip.antiAlias,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 760, maxHeight: 820),
+          child: SaleDetailsScreen(
+            repository: repository,
+            saleId: entry.id,
+            reversals: reversals,
+          ),
+        ),
+      ),
+    );
+    return;
+  }
+  final items = await repository.utangItems(entry.id);
+  if (!context.mounted) return;
+  await showDialog<void>(
+    context: context,
+    builder: (d) => AlertDialog(
+      title: const Text('UTANG Sale'),
+      content: SizedBox(
+        width: 650,
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (entry.customerName != null)
+                Text('Customer: ${entry.customerName}'),
+              Text(saleWhen(context, entry.occurredAt.toLocal())),
+              const SizedBox(height: 8),
+              Text(
+                'Status: ${entry.correctedById != null
+                    ? DisplayLabels.status('CORRECTED')
+                    : entry.status == 'REVERSED'
+                    ? DisplayLabels.status('REVERSED')
+                    : DisplayLabels.status('POSTED')}',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              if (entry.correctedById != null)
+                const Text('A corrected sale was recorded.'),
+              if (entry.correctionOfId != null)
+                const Text('This sale replaces a corrected entry.'),
+              const Divider(),
+              ...items.map(
+                (x) => ListTile(
+                  title: Text(x['product_name_snapshot']! as String),
+                  subtitle: Text(
+                    '${x['quantity']} × ${standardMoney(x['unit_price_centavos']! as int)}',
+                  ),
+                  trailing: Text(
+                    standardMoney(x['line_total_centavos']! as int),
+                  ),
+                ),
+              ),
+              const Divider(),
+              Align(
+                alignment: Alignment.centerRight,
+                child: Text(
+                  '${entry.itemCount} ${entry.itemCount == 1 ? 'item' : 'items'}\nTotal: ${standardMoney(entry.totalCentavos)}',
+                  textAlign: TextAlign.right,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        FilledButton(
+          onPressed: () => Navigator.pop(d),
+          child: const Text('Close'),
+        ),
+      ],
+    ),
+  );
+}

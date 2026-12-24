@@ -36,8 +36,10 @@ void main() {
       );
       await CashSaleRepository(db)
           .save([UtangItemDraft(productId: product.id, quantity: 2)]);
-      await InventoryRepository(db)
-          .stockIn(productId: product.id, quantity: 5, unitCostCentavos: 400);
+      await InventoryRepository(
+        db,
+        actorRole: 'OWNER',
+      ).stockIn(productId: product.id, quantity: 5, unitCostCentavos: 400);
       await CashSaleRepository(db)
           .save([UtangItemDraft(productId: product.id, quantity: 1)]);
       final current = (await products.searchActive()).single;

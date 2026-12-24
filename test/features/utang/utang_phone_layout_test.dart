@@ -28,7 +28,13 @@ void main() {
     final db = (await tester.runAsync(() => app.database))!;
     final customers = SqliteCustomerRepository(db);
     await tester.runAsync(() async {
-      await customers.create(const CustomerDraft(fullName: 'Maria'));
+      final maria = await customers.create(const CustomerDraft(fullName: 'Maria'));
+      final repo = UtangRepository(db);
+      await repo.addExistingBalance(customerId: maria.id, amountCentavos: 50000,
+          originalDebtDate: DateTime.now().subtract(const Duration(days: 40)));
+      await repo.addExistingBalance(customerId: maria.id, amountCentavos: 10000,
+          originalDebtDate: DateTime.now());
+      await PaymentRepository(db).record(customerId: maria.id, amountCentavos: 20000);
       await customers.create(const CustomerDraft(fullName: 'Juan'));
     });
     await tester.pumpWidget(MaterialApp(home: UtangCustomerScreen(
@@ -45,6 +51,26 @@ void main() {
     }
     await settle();
     expect(find.text('Juan'), findsOneWidget);
+    expect(find.text('₱200.00'), findsOneWidget);
+    expect(find.text('₱300.00'), findsOneWidget);
+    expect(find.text('₱400.00'), findsNWidgets(2));
+    await tester.tap(find.byTooltip('Hide amounts'));
+    await tester.pumpAndSettle();
+    expect(find.text('₱400.00'), findsNothing);
+    await tester.tap(find.byTooltip('Show amounts'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('With balance'));
+    await tester.pumpAndSettle();
+    expect(find.text('Juan'), findsNothing);
+    await tester.tap(find.text('All'));
+    await tester.pumpAndSettle();
+    expect(find.text('Juan'), findsOneWidget);
+    await tester.tap(find.text('Sort'));
+    await tester.pumpAndSettle();
+    await tester.tapAt(tester.getCenter(find.text('Highest balance')));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.text('Maria')).dy,
+        lessThan(tester.getTopLeft(find.text('Juan')).dy));
     await tester.showKeyboard(find.byType(TextField));
     tester.view.viewInsets = const FakeViewPadding(bottom: 320);
     await tester.pumpAndSettle();
@@ -56,6 +82,13 @@ void main() {
     expect(find.text('Mar'), findsOneWidget);
     expect(find.text('Maria'), findsOneWidget);
     expect(find.text('Juan'), findsNothing);
+    for (final size in const [Size(620, 600), Size(480, 800), Size(1100, 640)]) {
+      tester.view.physicalSize = size;
+      tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
   });
 
   testWidgets(
@@ -113,6 +146,29 @@ void main() {
 
       await settle();
       final search = find.byType(TextField);
+      for (final size in const [Size(360,640), Size(960,600), Size(800,640)]) {
+        tester.view.physicalSize = size;
+        await tester.pumpAndSettle();
+        await tester.showKeyboard(search);
+        tester.view.viewInsets = const FakeViewPadding(bottom: 280);
+        await tester.pumpAndSettle();
+        expect(tester.testTextInput.isVisible, isTrue, reason: '$size');
+        tester.testTextInput.enterText('missing');
+        await tester.pump(const Duration(milliseconds: 300));
+        await settle();
+        expect(find.text('No matching customers.'),findsOneWidget);
+        tester.testTextInput.enterText('Haz');
+        await tester.pump(const Duration(milliseconds: 300));
+        await settle();
+        expect(find.text('Hazel'), findsOneWidget);
+        await tester.tap(find.byTooltip('Clear search'));
+        await settle();
+        expect(tester.testTextInput.isVisible,isTrue);
+        tester.view.resetViewInsets();
+        await tester.pumpAndSettle();
+      }
+      tester.view.physicalSize = const Size(360,640);
+      await tester.pumpAndSettle();
       expect(tester.getSize(search).width, greaterThan(290));
       expect(
         tester.getBottomLeft(search).dy,
@@ -254,7 +310,7 @@ void main() {
         );
       }
       expect(find.text('Customers with balance'), findsOneWidget);
-      expect(find.text('Paid in last 7 days'), findsOneWidget);
+      expect(find.text(size.width == 800 ? 'Payments received today' : 'Paid in last 7 days'), findsOneWidget);
       expect(tester.takeException(), isNull);
     }
 

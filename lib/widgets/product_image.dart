@@ -22,12 +22,27 @@ class ProductImage extends StatelessWidget {
       color: Theme.of(context).colorScheme.surfaceContainer,
       child: path.isEmpty
           ? _placeholder(context)
-          : Image.file(
-              File(path),
-              fit: BoxFit.scaleDown,
-              filterQuality: FilterQuality.medium,
-              gaplessPlayback: true,
-              errorBuilder: (_, _, _) => _placeholder(context),
+          : LayoutBuilder(
+              builder: (context, box) {
+                final scale = MediaQuery.devicePixelRatioOf(context);
+                final source = FileImage(File(path));
+                final ImageProvider image =
+                    box.hasBoundedWidth && box.hasBoundedHeight
+                    ? ResizeImage(
+                        source,
+                        width: (box.maxWidth * scale).ceil().clamp(1, 4096),
+                        height: (box.maxHeight * scale).ceil().clamp(1, 4096),
+                        policy: ResizeImagePolicy.fit,
+                      )
+                    : source;
+                return Image(
+                  image: image,
+                  fit: BoxFit.scaleDown,
+                  filterQuality: FilterQuality.medium,
+                  gaplessPlayback: false,
+                  errorBuilder: (_, _, _) => _placeholder(context),
+                );
+              },
             ),
     ),
   );

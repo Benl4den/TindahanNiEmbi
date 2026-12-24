@@ -115,7 +115,7 @@ void main() {
           await tester.tap(find.text('Add').first);
           await tester.pumpAndSettle();
           expect(find.text('Coffee added → 1 Piece'), findsOneWidget);
-          expect(find.text('1 products in cart'), findsOneWidget);
+          expect(find.text('1 product in cart'), findsOneWidget);
           expect(
             tester
                 .widget<Scrollbar>(find.byType(Scrollbar).first)

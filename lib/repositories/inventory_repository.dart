@@ -1,3 +1,5 @@
+import 'owner_prices.dart';
+
 import 'package:sqflite/sqflite.dart';
 
 import '../models/inventory_movement.dart';
@@ -119,8 +121,9 @@ class InventoryRepository {
       } else {
         active++;
         if (quantity <= (row['minimum_stock_level'] as int)) low++;
-        if (includeRecentSales && row['recently_sold'] == 0)
+        if (includeRecentSales && row['recently_sold'] == 0) {
           noSales.add(row['id'] as int);
+        }
       }
     }
     return OwnedInventoryHealth(
@@ -222,6 +225,7 @@ class InventoryRepository {
     String? notes,
     int? expectedCurrentQuantity,
   }) async {
+    if (!canAdjustStock) throw StateError("Owner permission required.");
     if (quantityChange == 0 ||
         (type == 'STOCK_IN' && quantityChange < 0) ||
         (unitCostCentavos != null && unitCostCentavos < 0)) {
@@ -261,6 +265,17 @@ class InventoryRepository {
         throw const InvalidInventoryOperation('Insufficient stock.');
       }
       final now = DateTime.now().toUtc().toIso8601String();
+      if (type == 'STOCK_IN') {
+        await applyReceiptCost(
+          txn,
+          productId,
+          before,
+          quantityChange,
+          1,
+          unitCostCentavos,
+          now,
+        );
+      }
       final transactionId = await txn.insert('inventory_transactions', {
         'type': type,
         'notes': notes,
@@ -282,8 +297,9 @@ class InventoryRepository {
         'event_type': type == 'STOCK_IN'
             ? 'INVENTORY_STOCK_IN'
             : 'INVENTORY_ADJUSTMENT',
-        'description':
-            '$action — $name ${quantityChange > 0 ? '+' : ''}$quantityChange',
+        'description': type != 'STOCK_IN'
+            ? '$action — $name: $before → $after ($quantityChange). Reason: $notes'
+            : '$action — $name ${quantityChange > 0 ? '+' : ''}$quantityChange',
         'actor_role': actorRole,
         'related_entity_type': 'PRODUCT',
         'related_entity_id': productId,
@@ -296,9 +312,14 @@ class InventoryRepository {
   Future<List<InventoryMovement>> history() async {
     final rows = await _database.rawQuery(
       '''SELECT m.id, p.name product_name,p.base_unit_code,p.base_unit_label,
-      t.type,m.quantity_change,m.quantity_before,m.quantity_after,t.notes,t.occurred_at
+      t.type,m.quantity_change,m.quantity_before,m.quantity_after,t.notes,t.occurred_at,
+      CASE WHEN t.type IN ('ADJUSTMENT_IN','ADJUSTMENT_OUT') THEN (
+        SELECT actor_role FROM activity_logs WHERE event_type='INVENTORY_ADJUSTMENT'
+        AND related_entity_id=m.product_id AND created_at=t.created_at LIMIT 1
+      ) END AS actor_role
       FROM inventory_movements m JOIN products p ON p.id=m.product_id
       JOIN inventory_transactions t ON t.id=m.inventory_transaction_id
+      ${canAdjustStock ? '' : "WHERE t.type NOT IN ('ADJUSTMENT_IN','ADJUSTMENT_OUT')"}
       ORDER BY t.occurred_at DESC,m.id DESC''',
     );
     return rows.map(InventoryMovement.fromMap).toList(growable: false);

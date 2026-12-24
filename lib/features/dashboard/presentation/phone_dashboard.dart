@@ -31,7 +31,13 @@ import '../../../repositories/reversal_repository.dart';
 import '../../utang/presentation/utang_flow.dart';
 import '../../payments/presentation/payment_screen.dart';
 
+import '../../../repositories/cash_sale_repository.dart';
+import '../../cash_sales/presentation/daily_sales_screen.dart';
+import '../../cash_sales/presentation/sale_details_screen.dart';
+import '../../inventory/presentation/inventory_screen.dart';
+
 part 'dashboard_sections.dart';
+part 'tablet_overview.dart';
 
 bool _shortScreen(BuildContext context) =>
     MediaQuery.sizeOf(context).height < 720;
@@ -108,7 +114,15 @@ class _PhoneDashboardState extends State<PhoneDashboard>
     super.dispose();
   }
 
-  void _refresh() => unawaited(_load());
+  bool _queued = false;
+  void _refresh() {
+    if (_queued) return;
+    _queued = true;
+    scheduleMicrotask(() {
+      _queued = false;
+      if (mounted) unawaited(_load());
+    });
+  }
 
   Future<void> _load({bool periodOnly = false}) async {
     final revision = ++request;
@@ -151,7 +165,7 @@ class _PhoneDashboardState extends State<PhoneDashboard>
             : Future.value(cached.balances),
         OperationsRepository(db).snapshotFor(now),
         cached == null
-            ? TransactionHistoryRepository(db).recent(limit: 4)
+            ? TransactionHistoryRepository(db).dashboardActivity()
             : Future.value(cached.activity),
         cached == null ? loadUtangAges(db) : Future.value(cached.debts),
       ).wait;
@@ -388,6 +402,35 @@ class _PhoneDashboardState extends State<PhoneDashboard>
     if (mounted) _refresh();
   }
 
+  Future<void> _salesHistory(DateTime day) async {
+    final repo = CashSaleRepository(widget.database, actorRole: 'OWNER');
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (ctx) => DailySalesScreen(
+          repo: repo,
+          initialDay: day,
+          receipt: (entry) => showSaleReceipt(
+            ctx,
+            repo,
+            entry,
+            reversals: ReversalRepository(widget.database),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _stockIn() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => InventoryScreen(
+          repository: InventoryRepository(widget.database, actorRole: 'OWNER'),
+          openStockIn: true,
+        ),
+      ),
+    );
+  }
+
   Future<void> _openClosing() async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
@@ -459,10 +502,10 @@ class _PhoneDashboardState extends State<PhoneDashboard>
                   child: SingleChildScrollView(
                     physics: const AlwaysScrollableScrollPhysics(),
                     padding: EdgeInsets.fromLTRB(
-                      tablet ? 24 : 16,
+                      tablet ? (landscapeTablet ? 16 : 20) : 16,
                       tablet ? (landscapeTablet ? 14 : 20) : (tight ? 8 : 16),
-                      tablet ? 24 : 16,
-                      tablet ? 24 : 16,
+                      tablet ? (landscapeTablet ? 16 : 20) : 16,
+                      tablet ? (landscapeTablet ? 16 : 20) : 16,
                     ),
                     child: Center(
                       child: ConstrainedBox(
@@ -476,10 +519,10 @@ class _PhoneDashboardState extends State<PhoneDashboard>
                             context,
                             data,
                             twoColumns:
-                                landscapeTablet &&
+                                tablet &&
                                 box.maxWidth >=
                                     MediaQuery.textScalerOf(context).scale(14) *
-                                        47,
+                                        41,
                           ),
                         ),
                       ),
@@ -496,8 +539,16 @@ class _PhoneDashboardState extends State<PhoneDashboard>
     _Overview data, {
     required bool twoColumns,
   }) {
+    final tablet = widget.tabletLayout;
     final tight = _shortScreen(context);
-    final gap = tight ? 12.0 : 18.0;
+    final gap = tablet
+        ? 10.0
+        : tight
+        ? 12.0
+        : 18.0;
+    void history() => _salesHistory(
+      data.report.range.isDay ? data.report.start : DateTime.now(),
+    );
     final ready = data.report.range == range && data.dates == dates;
     final heading = Theme.of(context).textTheme.titleLarge?.copyWith(
       fontSize: widget.tabletLayout ? 21 : 19,
@@ -507,6 +558,8 @@ class _PhoneDashboardState extends State<PhoneDashboard>
         _showReport(context, widget.database, data, detail);
     final summary = ready
         ? _FinancialCard(
+            tablet: tablet,
+            onSales: tablet && data.report.range.isDay ? history : null,
             report: data.report,
             hidden: hidden,
             onToggle: _toggle,
@@ -522,6 +575,8 @@ class _PhoneDashboardState extends State<PhoneDashboard>
         Text('Quick Actions', style: heading),
         SizedBox(height: tight ? 8 : 12),
         _QuickActions(
+          onHistory: tablet ? history : null,
+          stockIn: tablet ? _stockIn : null,
           customerAction: (id) => _chooseAccount(id),
           navigate: (target) {
             if (target == AppDestination.dailyClosing) {
@@ -536,10 +591,16 @@ class _PhoneDashboardState extends State<PhoneDashboard>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _header(context, data.profile),
+        if (tablet)
+          _tabletHeader(data, ready)
+        else
+          _header(context, data.profile),
         SizedBox(height: tight ? 8 : 14),
-        _PeriodSelector(range: range, onChange: _selectRange),
-        if (range.isDay && ready)
+        if (tablet)
+          _TabletPeriods(range, _selectRange)
+        else
+          _PeriodSelector(range: range, onChange: _selectRange),
+        if (!tablet && range.isDay && ready)
           _dayNavigation(data.report.start)
         else if (!range.isDay && dates != null)
           Padding(
@@ -550,22 +611,25 @@ class _PhoneDashboardState extends State<PhoneDashboard>
             ),
           ),
         SizedBox(height: gap),
-        if (twoColumns)
-          Row(
-            children: [
-              Expanded(flex: 6, child: summary),
-              const SizedBox(width: 20),
-              Expanded(flex: 5, child: actions),
-            ],
-          )
-        else ...[
-          summary,
-          SizedBox(height: gap),
-          actions,
+        summary,
+        if (tablet && ready) ...[
+          const SizedBox(height: 10),
+          _TabletMoney(data.report, hidden, openDetail),
         ],
+        SizedBox(height: gap),
+        if (tablet)
+          Card(
+            elevation: 0,
+            margin: EdgeInsets.zero,
+            shape: _tabletShape(context),
+            child: Padding(padding: const EdgeInsets.all(12), child: actions),
+          )
+        else
+          actions,
         SizedBox(height: tight ? 4 : 10),
         if (ready)
           _ReportSections(
+            tablet: tablet,
             inventory: InkWell(
               borderRadius: BorderRadius.circular(14),
               onTap: () => widget.navigate(AppDestination.inventory),
@@ -601,6 +665,57 @@ class _PhoneDashboardState extends State<PhoneDashboard>
             navigate: widget.navigate,
           ),
       ],
+    );
+  }
+
+  Widget _tabletHeader(_Overview data, bool ready) {
+    final profile = data.profile;
+    final name = profile.ownerName.isEmpty
+        ? profile.storeName
+        : profile.ownerName;
+    final title = Text(
+      'Good day, $name!',
+      style: Theme.of(context).textTheme.titleLarge
+          ?.copyWith(fontWeight: FontWeight.w600),
+    );
+    final date = range.isDay && ready
+        ? _dayNavigation(data.report.start)
+        : Text(
+            MaterialLocalizations.of(context).formatFullDate(DateTime.now()),
+            style: Theme.of(context).textTheme.bodyMedium,
+          );
+    final bell = IconButton(
+      tooltip: 'Stock alerts',
+      onPressed: () => widget.navigate(AppDestination.restock),
+      icon: const Icon(Icons.notifications_none_rounded),
+    );
+    return LayoutBuilder(
+      builder: (context, box) {
+        if (box.maxWidth >= MediaQuery.textScalerOf(context).scale(14) * 42) {
+          return Row(
+            children: [
+              Expanded(child: title),
+              SizedBox(
+                width: MediaQuery.textScalerOf(context).scale(14) * 24,
+                child: Center(child: date),
+              ),
+              bell,
+            ],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(child: title),
+                bell,
+              ],
+            ),
+            date,
+          ],
+        );
+      },
     );
   }
 
@@ -778,7 +893,13 @@ class _PeriodSelector extends StatelessWidget {
 }
 
 class _QuickActions extends StatelessWidget {
-  const _QuickActions({required this.navigate, required this.customerAction});
+  const _QuickActions({
+    required this.navigate,
+    required this.customerAction,
+    this.onHistory,
+    this.stockIn,
+  });
+  final VoidCallback? onHistory, stockIn;
   final ValueChanged<String> customerAction;
   final ValueChanged<AppDestination> navigate;
   @override
@@ -786,7 +907,7 @@ class _QuickActions extends StatelessWidget {
     final theme = Theme.of(context);
     final dark = theme.brightness == Brightness.dark;
     final accent = PhoneTheme.accent(theme);
-    const actions = [
+    final actions = [
       (
         'sale',
         'Start Sale',
@@ -808,22 +929,28 @@ class _QuickActions extends StatelessWidget {
       ),
       (
         'stock',
-        'Receive Stock',
+        stockIn == null ? 'Receive Stock' : 'Stock In',
         Icons.inventory_2_outlined,
         AppDestination.restock,
       ),
-      (
-        'closing',
-        'Daily Closing',
-        Icons.lock_clock_outlined,
-        AppDestination.dailyClosing,
-      ),
+      if (onHistory != null)
+        ('history', 'Sales History', Icons.history, AppDestination.sales)
+      else
+        (
+          'closing',
+          'Daily Closing',
+          Icons.lock_clock_outlined,
+          AppDestination.dailyClosing,
+        ),
     ];
     return LayoutBuilder(
       builder: (_, box) {
         final size = _shortScreen(context) ? 48.0 : 54.0;
         final columns =
-            box.maxWidth >= MediaQuery.textScalerOf(context).scale(12) * 27
+            onHistory != null &&
+                box.maxWidth >= MediaQuery.textScalerOf(context).scale(12) * 46
+            ? 6
+            : box.maxWidth >= MediaQuery.textScalerOf(context).scale(12) * 27
             ? 3
             : 2;
         return Wrap(
@@ -834,9 +961,13 @@ class _QuickActions extends StatelessWidget {
                 width: box.maxWidth / columns,
                 child: InkWell(
                   key: ValueKey('phone-quick-$id'),
-                  onTap: () => target == AppDestination.utang
-                      ? customerAction(id)
-                      : navigate(target),
+                  onTap: id == "history"
+                      ? onHistory
+                      : id == "stock" && stockIn != null
+                      ? stockIn
+                      : () => target == AppDestination.utang
+                            ? customerAction(id)
+                            : navigate(target),
                   borderRadius: BorderRadius.circular(14),
                   child: Column(
                     children: [
@@ -996,12 +1127,16 @@ class _FinancialCard extends StatelessWidget {
     required this.report,
     required this.hidden,
     required this.onToggle,
+    required this.tablet,
+    this.onSales,
     required this.openDetail,
   });
   final ValueChanged<_Detail> openDetail;
   final PhoneSalesReport report;
   final bool hidden;
   final VoidCallback onToggle;
+  final bool tablet;
+  final VoidCallback? onSales;
   static const _mint = Color(0xFF9AF5C6);
   static const _muted = Color(0xFFC1E8D6);
   static const _line = Color(0x50FFFFFF);
@@ -1073,7 +1208,7 @@ class _FinancialCard extends StatelessWidget {
                 box.maxWidth < 142 * scale + 118 || width + 120 > box.maxWidth;
             final totals = GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: () => openDetail(_Detail.sales),
+              onTap: onSales ?? () => openDetail(_Detail.sales),
               child: Column(
                 key: const ValueKey('phone-metric-sales'),
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1125,15 +1260,17 @@ class _FinancialCard extends StatelessWidget {
                 ],
               ),
             );
-            final chart = SizedBox(
-              height: stacked ? 76 : 88,
-              child: hidden
-                  ? null
-                  : SalesTrendChart(
-                      points: report.points,
-                      hourly: report.range.isDay,
-                    ),
-            );
+            final chart = tablet && !hidden
+                ? _TabletChart(report)
+                : SizedBox(
+                    height: stacked ? 76 : 88,
+                    child: hidden
+                        ? null
+                        : SalesTrendChart(
+                            points: report.points,
+                            hourly: report.range.isDay,
+                          ),
+                  );
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -1160,7 +1297,10 @@ class _FinancialCard extends StatelessWidget {
                   color: _line,
                   thickness: 1,
                 ),
-                _metrics(context, box.maxWidth),
+                if (tablet)
+                  _SaleSplit(report, hidden, openDetail)
+                else
+                  _metrics(context, box.maxWidth),
                 if (!hidden && report.previousDay != null)
                   _historicalComparison(context, report.previousDay!),
                 if (!hidden && report.yesterdayAtSameTime != null)

@@ -88,7 +88,7 @@ void main() {
   );
 
   test('delivery reads all saved packages and authoritative price, not category defaults', () async {
-    await ProductUnitRepository(db).configure(
+    await ProductUnitRepository(db, actorRole: 'OWNER').configure(
       productId: product.id,
       baseUnit: BaseUnit.bottle,
       purchasePackages: [
@@ -410,8 +410,10 @@ void main() {
       contains('New Juice'),
     );
     await expectLater(
-      InventoryRepository(db)
-          .stockIn(productId: created['id']! as int, quantity: 1),
+      InventoryRepository(
+        db,
+        actorRole: 'OWNER',
+      ).stockIn(productId: created['id']! as int, quantity: 1),
       throwsA(isA<InvalidInventoryOperation>()),
     );
   });

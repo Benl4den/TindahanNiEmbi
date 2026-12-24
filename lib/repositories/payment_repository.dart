@@ -47,20 +47,14 @@ class PaymentRepository {
   }) async {
     if (amountCentavos <= 0) throw ArgumentError.value(amountCentavos);
     final now = (paidAt ?? DateTime.now()).toUtc().toIso8601String();
-    final customer = await txn.query(
-      'customers',
-      columns: ['full_name'],
-      where: 'id=?',
-      whereArgs: [customerId],
-      limit: 1,
+    final customer = await txn.rawQuery(
+      '''SELECT full_name,
+    (SELECT COALESCE(SUM(amount_change_centavos),0) FROM customer_ledger_entries WHERE customer_id=customers.id) AS balance
+    FROM customers WHERE id=?''',
+      [customerId],
     );
     if (customer.isEmpty) throw StateError('Customer not found.');
-    final balance =
-        (await txn.rawQuery(
-              'SELECT COALESCE(SUM(amount_change_centavos),0) balance FROM customer_ledger_entries WHERE customer_id=?',
-              [customerId],
-            )).single['balance']
-            as int;
+    final balance = customer.single['balance'] as int;
     if (amountCentavos > balance)
       throw StateError('Payment exceeds the current UTANG balance.');
     final paymentId = await txn.insert('utang_payments', {

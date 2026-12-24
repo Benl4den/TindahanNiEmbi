@@ -1,3 +1,4 @@
+import 'package:tindahan_ni_embi/repositories/daily_sales.dart';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -334,21 +335,28 @@ void main() {
   test('later product edit does not change snapshots', () async {
     await CashSaleRepository(db)
         .save([UtangItemDraft(productId: p.id, quantity: 1)]);
-    await SqliteProductRepository(db).update(
-      Product(
-        id: p.id,
-        categoryId: p.categoryId,
-        name: 'Bag-o',
-        photoPath: p.photoPath,
-        purchasePriceCentavos: 500,
-        sellingPriceCentavos: 1200,
-        currentQuantity: 4,
-        minimumStockLevel: 1,
-        isArchived: false,
-        createdAt: p.createdAt,
-        updatedAt: p.updatedAt,
-      ),
+    final owner = SqliteProductRepository(db, actorRole: 'OWNER');
+    final current = (await owner.searchActive()).firstWhere((item) => item.id == p.id);
+    final edit = Product(
+      id: p.id,
+      categoryId: p.categoryId,
+      name: 'Bag-o',
+      photoPath: p.photoPath,
+      purchasePriceCentavos: 500,
+      sellingPriceCentavos: 1200,
+      currentQuantity: current.currentQuantity,
+      minimumStockLevel: 1,
+      isArchived: false,
+      createdAt: p.createdAt,
+      updatedAt: current.updatedAt,
     );
+    try {
+      await owner.update(edit);
+      fail('Expected owner price review');
+    } on PriceReviewRequired catch (review) {
+      await owner.update(edit, reason: 'Supplier change', reviewed: review.changes);
+    }
+    expect((await owner.searchActive('Bag-o')).single.sellingPriceCentavos, 1200);
     final item = (await db.query('cash_sale_items')).single;
     expect(item['product_name_snapshot'], 'Kape');
     expect(item['unit_price_centavos'], 900);
@@ -367,6 +375,15 @@ void main() {
           items: [UtangItemDraft(productId: p.id, quantity: 2)],
         ),
       );
+      final day=DateTime.now();
+      final ownerLines=await CashSaleRepository(db,actorRole:'OWNER').soldOn(day);
+      final group=SalesGroup();
+      for(final line in ownerLines){group.add(line);}
+      expect(group.total,2700);
+      expect(group.quantities.values.single,3);
+      expect(group.profit,1200);
+      expect((await cash.soldOn(day)).every((l)=>l.profit==null),isTrue);
+      expect(await cash.soldOn(DateTime(day.year,day.month,day.day-1)),isEmpty);
       final all = await cash.history();
       expect(all, hasLength(2));
       expect(all.map((x) => x.type).toSet(), {'CASH', 'UTANG'});

@@ -1,3 +1,5 @@
+import 'daily_sales_screen.dart';
+
 import 'package:tindahan_ni_embi/widgets/input_guidance.dart';
 
 import 'dart:async';
@@ -6,8 +8,6 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../../widgets/app_back_navigation.dart';
-
-import '../../../core/formatters/display_labels.dart';
 
 import '../../../models/product.dart';
 import '../../../core/formatters/number_format.dart';
@@ -278,10 +278,7 @@ class _State extends State<CashSaleScreen> {
     final repository = widget.repository;
     if (repository == null) return;
     final units = ProductUnitRepository(repository.db);
-    final loaded = <int, List<SellingOption>>{};
-    for (final product in products) {
-      loaded[product.id] = await units.sellingOptions(product.id);
-    }
+    final loaded = await units.catalogOptions(products.map((p) => p.id));
     if (mounted && revision == _optionsRevision) {
       final refreshed = <SaleCartLine>[];
       for (final line in c.lines) {
@@ -1383,7 +1380,7 @@ class _State extends State<CashSaleScreen> {
     builder: (context, box) {
       final tabletShell = widget.tabletCatalogColumns != null;
       final panelWidth = tabletShell
-          ? 284.0
+          ? (box.maxWidth * .35).clamp(284.0, 440.0)
           : (box.maxWidth * .44).clamp(284.0, 360.0);
       final stacked = box.maxWidth < (tabletShell ? 540 : 620);
       final minimum = 420.0 * _textScale;
@@ -1411,17 +1408,7 @@ class _State extends State<CashSaleScreen> {
   );
 
   Widget _catalogWithShortcut() {
-    final launcher = widget.cashServicesLauncher;
-    return Stack(
-      key: _catalogKey,
-      children: [
-        Positioned.fill(child: _catalog()),
-        if (!widget.phoneShell &&
-            launcher != null &&
-            MediaQuery.viewInsetsOf(context).bottom == 0)
-          Positioned(right: 16, bottom: 16, child: launcher),
-      ],
-    );
+    return KeyedSubtree(key: _catalogKey, child: _catalog());
   }
 
   Widget _phoneCartBar() => SafeArea(
@@ -2019,9 +2006,34 @@ class _State extends State<CashSaleScreen> {
     ),
   );
 
+  Widget _dailyButton() => FilledButton.tonalIcon(
+    key: ValueKey(widget.phoneShell),
+    style: FilledButton.styleFrom(
+      backgroundColor: widget.phoneShell ? null : Colors.transparent,
+      foregroundColor: widget.phoneShell
+          ? null
+          : Theme.of(context).colorScheme.primary,
+      side: widget.phoneShell
+          ? null
+          : BorderSide(color: Theme.of(context).colorScheme.primary),
+      textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+    ),
+    icon: const Icon(Icons.history, size: 20),
+    label: const Text('Sales History'),
+    onPressed: () => Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => DailySalesScreen(
+          repo: widget.repository!,
+          receipt: _showHistoryDetails,
+        ),
+      ),
+    ),
+  );
+
   Widget _catalog() {
+    final query = _search.text.toLowerCase();
     final shown = products
-        .where((p) => p.name.toLowerCase().contains(_search.text.toLowerCase()))
+        .where((p) => query.isEmpty || p.name.toLowerCase().contains(query))
         .where(
           (p) => switch (filter) {
             'FREQUENT' => widget.frequentProductIds.contains(p.id),
@@ -2055,130 +2067,140 @@ class _State extends State<CashSaleScreen> {
       150.0,
       170.0,
     );
-    return CustomScrollView(
-      slivers: [
-        SliverToBoxAdapter(
-          child: Column(
-            children: [
-              if (widget.phoneShell)
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: Wrap(
-                      alignment: WrapAlignment.spaceBetween,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 8,
-                      children: [
-                        Text(
-                          'Sales',
-                          style: Theme.of(context).textTheme.titleLarge
-                              ?.copyWith(
-                                fontSize: 17,
-                                fontWeight: FontWeight.bold,
-                              ),
-                        ),
-                        if (MediaQuery.viewInsetsOf(context).bottom == 0 &&
-                            widget.cashServicesLauncher != null)
-                          widget.cashServicesLauncher!,
-                      ],
-                    ),
+    final header = Column(
+      children: [
+        if (widget.phoneShell)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                children: [
+                  Text(
+                    'Sales',
+                    style: Theme.of(context).textTheme.titleLarge
+                        ?.copyWith(fontSize: 17, fontWeight: FontWeight.bold),
                   ),
-                )
-              else if ((compact || tabletColumns != null) && widget.embedded)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      'Sales',
-                      style: Theme.of(context).textTheme.headlineSmall,
-                    ),
-                  ),
-                ),
-              Padding(
-                padding: phone
-                    ? const EdgeInsets.symmetric(horizontal: 12)
-                    : const EdgeInsets.all(16),
-                child: phone
-                    ? Theme(
-                        data: theme.copyWith(
-                          textTheme: theme.textTheme.copyWith(
-                            bodyLarge: theme.textTheme.bodyLarge?.copyWith(
-                              fontSize: 14,
-                            ),
-                          ),
-                          inputDecorationTheme: theme.inputDecorationTheme
-                              .copyWith(
-                                isDense: true,
-                                contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 10,
-                                ),
-                                hintStyle: theme.textTheme.bodyMedium?.copyWith(
-                                  fontSize: 13,
-                                ),
-                              ),
-                        ),
-                        child: search,
-                      )
-                    : Row(
-                        children: [
-                          Expanded(child: search),
-                          if (widget.embedded) ...[
-                            const SizedBox(width: 8),
-                            const HelpButton(topic: HelpTopicId.cashSale),
-                          ],
-                        ],
-                      ),
+                  if (widget.repository != null) _dailyButton(),
+                  if (MediaQuery.viewInsetsOf(context).bottom == 0 &&
+                      widget.cashServicesLauncher != null)
+                    widget.cashServicesLauncher!,
+                ],
               ),
-              SizedBox(
-                height: 48 * _textScale,
-                child: ListView(
-                  padding: EdgeInsets.symmetric(horizontal: padding),
-                  scrollDirection: Axis.horizontal,
+            ),
+          )
+        else if (widget.embedded ||
+            widget.repository != null ||
+            widget.cashServicesLauncher != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+            child: SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 6,
+                children: [
+                  if (widget.embedded)
+                    Text('Sales', style: theme.textTheme.headlineSmall),
+                  if (widget.cashServicesLauncher != null)
+                    widget.cashServicesLauncher!,
+                  if (widget.repository != null) _dailyButton(),
+                ],
+              ),
+            ),
+          ),
+        Padding(
+          padding: phone
+              ? const EdgeInsets.symmetric(horizontal: 12)
+              : const EdgeInsets.fromLTRB(12, 6, 8, 2),
+          child: phone
+              ? Theme(
+                  data: theme.copyWith(
+                    textTheme: theme.textTheme.copyWith(
+                      bodyLarge: theme.textTheme.bodyLarge?.copyWith(
+                        fontSize: 14,
+                      ),
+                    ),
+                    inputDecorationTheme: theme.inputDecorationTheme.copyWith(
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      hintStyle: theme.textTheme.bodyMedium?.copyWith(
+                        fontSize: 13,
+                      ),
+                    ),
+                  ),
+                  child: search,
+                )
+              : Row(
                   children: [
-                    for (final item in <(String, String)>[
-                      ('ALL', 'All'),
-                      ('FREQUENT', 'Popular'),
-                      if (widget.selectaProductIds.isNotEmpty)
-                        ('SELECTA', 'Selecta'),
-                      ...widget.categoryNames.entries.map(
-                        (entry) => (entry.key.toString(), entry.value),
-                      ),
-                    ])
-                      Padding(
-                        padding: EdgeInsets.only(right: phone ? 6 : 8),
-                        child: ChoiceChip(
-                          labelStyle: phone
-                              ? const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                )
-                              : null,
-                          padding: phone
-                              ? const EdgeInsets.symmetric(
-                                  horizontal: 4,
-                                  vertical: 2,
-                                )
-                              : null,
-                          labelPadding: phone
-                              ? const EdgeInsets.symmetric(horizontal: 5)
-                              : null,
-                          avatar: item.$1 == 'FREQUENT' && filter != item.$1
-                              ? const Icon(Icons.star_outline, size: 18)
-                              : null,
-                          label: Text(item.$2),
-                          selected: filter == item.$1,
-                          onSelected: (_) => setState(() => filter = item.$1),
-                        ),
-                      ),
+                    Expanded(child: search),
+                    if (widget.embedded) ...[
+                      const SizedBox(width: 8),
+                      const HelpButton(topic: HelpTopicId.cashSale),
+                    ],
                   ],
                 ),
-              ),
-            ],
-          ),
         ),
+        if (!phone)
+          _tabletCategories()
+        else
+          SizedBox(
+            height: 48 * _textScale,
+            child: ListView(
+              padding: EdgeInsets.symmetric(horizontal: padding),
+              scrollDirection: Axis.horizontal,
+              children: [
+                for (final item in <(String, String)>[
+                  ('ALL', 'All'),
+                  ('FREQUENT', 'Popular'),
+                  if (widget.selectaProductIds.isNotEmpty)
+                    ('SELECTA', 'Selecta'),
+                  ...widget.categoryNames.entries.map(
+                    (entry) => (entry.key.toString(), entry.value),
+                  ),
+                ])
+                  Padding(
+                    padding: EdgeInsets.only(right: phone ? 6 : 8),
+                    child: ChoiceChip(
+                      labelStyle: phone
+                          ? const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            )
+                          : null,
+                      padding: phone
+                          ? const EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 2,
+                            )
+                          : null,
+                      labelPadding: phone
+                          ? const EdgeInsets.symmetric(horizontal: 5)
+                          : null,
+                      avatar: item.$1 == 'FREQUENT' && filter != item.$1
+                          ? const Icon(Icons.star_outline, size: 18)
+                          : null,
+                      label: Text(item.$2),
+                      selected: filter == item.$1,
+                      onSelected: (_) => setState(() => filter = item.$1),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+      ],
+    );
+    final grid = CustomScrollView(
+      primary: phone ? null : false,
+      slivers: [
+        if (phone) SliverToBoxAdapter(child: header),
         if (shown.isEmpty)
           SliverFillRemaining(
             hasScrollBody: false,
@@ -2203,14 +2225,7 @@ class _State extends State<CashSaleScreen> {
           )
         else
           SliverPadding(
-            padding: EdgeInsets.fromLTRB(
-              padding,
-              0,
-              padding,
-              widget.phoneShell || widget.cashServicesLauncher == null
-                  ? 16
-                  : 88,
-            ),
+            padding: EdgeInsets.fromLTRB(padding, 0, padding, 16),
             sliver: tabletColumns != null
                 ? _tabletCatalogGrid(shown, tabletColumns)
                 : SliverGrid.builder(
@@ -2230,27 +2245,135 @@ class _State extends State<CashSaleScreen> {
           ),
       ],
     );
+
+    if (phone) return grid;
+    return LayoutBuilder(
+      builder: (_, box) => Column(
+        children: [
+          // Only allow header overflow scrolling when the keyboard or text scale leaves too little space.
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: math.max(
+                0,
+                box.maxHeight - math.min(100, box.maxHeight * .35),
+              ),
+            ),
+            child: SingleChildScrollView(primary: false, child: header),
+          ),
+          Expanded(child: grid),
+        ],
+      ),
+    );
   }
 
-  Widget _tabletCatalogGrid(List<Product> shown, int columns) =>
-      SliverLayoutBuilder(
-        builder: (_, box) {
-          const gap = 8.0;
-          final tileWidth =
-              (box.crossAxisExtent - gap * (columns - 1)) / columns;
-          return SliverGrid.builder(
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: columns,
-              crossAxisSpacing: gap,
-              mainAxisSpacing: gap,
-              mainAxisExtent: 184 * _textScale,
-            ),
-            itemCount: shown.length,
-            itemBuilder: (_, index) =>
-                _saleTile(shown[index], narrow: tileWidth < 120 * _textScale),
-          );
-        },
+  Widget _tabletCategories() => LayoutBuilder(
+    builder: (_, box) {
+      final items = <String, String>{
+        'ALL': 'All',
+        'FREQUENT': 'Popular',
+        if (widget.selectaProductIds.isNotEmpty) 'SELECTA': 'Selecta',
+        for (final e in widget.categoryNames.entries) e.key.toString(): e.value,
+      };
+      final width = box.maxWidth / _textScale;
+      final quick = items.keys
+          .take(
+            width >= 600
+                ? 4
+                : width >= 340
+                ? 3
+                : width >= 250
+                ? 2
+                : 1,
+          )
+          .toList();
+      if (!quick.contains(filter) &&
+          items.containsKey(filter) &&
+          quick.length > 2)
+        quick.last = filter;
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        child: Row(
+          children: [
+            for (final key in quick)
+              Flexible(
+                flex: key == 'ALL' ? 2 : 4,
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 4),
+                  child: ChoiceChip(
+                    padding: EdgeInsets.zero,
+                    labelPadding: const EdgeInsets.symmetric(horizontal: 6),
+                    showCheckmark: false,
+                    label: Text(
+                      items[key]!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    selected: filter == key,
+                    onSelected: (_) => setState(() => filter = key),
+                  ),
+                ),
+              ),
+            if (items.length > quick.length)
+              Expanded(
+                flex: 5,
+                child: PopupMenuButton<String>(
+                  tooltip: 'Categories',
+                  initialValue: filter,
+                  onSelected: (v) => setState(() => filter = v),
+                  itemBuilder: (_) => [
+                    for (final e in items.entries)
+                      PopupMenuItem(value: e.key, child: Text(e.value)),
+                  ],
+                  child: SizedBox(
+                    height: 48,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            quick.contains(filter)
+                                ? 'Categories'
+                                : items[filter] ?? 'Categories',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const Icon(Icons.expand_more, size: 18),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
       );
+    },
+  );
+
+  Widget _tabletCatalogGrid(
+    List<Product> shown,
+    int columns,
+  ) => SliverLayoutBuilder(
+    builder: (_, box) {
+      const gap = 8.0;
+      columns = math.max(
+        1,
+        math.min(columns, (box.crossAxisExtent / (122 * _textScale)).floor()),
+      );
+      final tileWidth = (box.crossAxisExtent - gap * (columns - 1)) / columns;
+      return SliverGrid.builder(
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: columns,
+          crossAxisSpacing: gap,
+          mainAxisSpacing: gap,
+          mainAxisExtent: 184 * _textScale,
+        ),
+        itemCount: shown.length,
+        itemBuilder: (_, index) =>
+            _saleTile(shown[index], narrow: tileWidth < 120 * _textScale),
+      );
+    },
+  );
 
   Widget _saleTile(Product p, {bool narrow = false}) {
     final colors = Theme.of(context).colorScheme;
@@ -2285,7 +2408,29 @@ class _State extends State<CashSaleScreen> {
             Expanded(
               child: ColoredBox(
                 color: colors.surfaceContainerLow,
-                child: ProductImage(path: p.photoPath),
+                child: widget.phoneShell
+                    ? ProductImage(path: p.photoPath)
+                    : Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          Opacity(
+                            opacity: out ? 0.42 : 1,
+                            child: ProductImage(path: p.photoPath),
+                          ),
+                          if (lines.isNotEmpty)
+                            Positioned(
+                              right: 5,
+                              top: 5,
+                              child: Badge(
+                                backgroundColor: colors.primary,
+                                textColor: colors.onPrimary,
+                                label: Text(
+                                  line?.quantityText ?? '${lines.length} lines',
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
               ),
             ),
             Padding(
@@ -2642,7 +2787,9 @@ class _State extends State<CashSaleScreen> {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
             child: Text(
-              '${c.selectedProducts.length} products in cart',
+              c.selectedProducts.length == 1
+                  ? '1 product in cart'
+                  : '${c.selectedProducts.length} products in cart',
               style: TextStyle(
                 color: Theme.of(context).colorScheme.primary,
                 fontWeight: FontWeight.w700,
@@ -2713,10 +2860,10 @@ class _State extends State<CashSaleScreen> {
                             ),
                             duration: const Duration(milliseconds: 180),
                             margin: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 5,
+                              horizontal: 8,
+                              vertical: 3,
                             ),
-                            padding: const EdgeInsets.all(10),
+                            padding: const EdgeInsets.all(6),
                             decoration: BoxDecoration(
                               color: _highlightedLine == line.key
                                   ? Theme.of(context)
@@ -2882,8 +3029,10 @@ class _State extends State<CashSaleScreen> {
                 ),
                 if (widget.onUtang != null) ...[
                   const SizedBox(height: 4),
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xffbf5000),
+                      foregroundColor: Colors.white,
                       minimumSize: const Size.fromHeight(42),
                       padding: const EdgeInsets.symmetric(horizontal: 10),
                       visualDensity: VisualDensity.compact,
@@ -2949,19 +3098,16 @@ class _State extends State<CashSaleScreen> {
                         Text(
                           money(sale.totalCentavos),
                           style: TextStyle(
-                            fontSize: 21,
+                            fontSize: 17,
                             fontWeight: FontWeight.w700,
                             color: accent,
                           ),
                         ),
-                        const Text(
-                          'Click to view details ›',
-                          style: TextStyle(fontWeight: FontWeight.w600),
-                        ),
+                        const Icon(Icons.chevron_right, size: 18),
                       ],
                     ),
                     Text(
-                      '${utang ? 'UTANG • ${sale.customerName}' : sale.paymentMethod.label} • ${_saleWhen(sale.occurredAt.toLocal())}',
+                      '${utang ? 'UTANG • ${sale.customerName}' : sale.paymentMethod.label} • ${saleWhen(context, sale.occurredAt.toLocal())}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -2972,99 +3118,16 @@ class _State extends State<CashSaleScreen> {
     );
   }
 
-  String _saleWhen(DateTime value) {
-    final now = DateTime.now(),
-        sameDay =
-            now.year == value.year &&
-            now.month == value.month &&
-            now.day == value.day;
-    final time = MaterialLocalizations.of(context)
-        .formatTimeOfDay(TimeOfDay.fromDateTime(value));
-    return '${sameDay ? 'Today' : MaterialLocalizations.of(context).formatShortDate(value)} • $time';
-  }
-
   Future<void> _showHistory({bool todayOnly = false}) => showSalesHistoryDialog(
     context,
     widget.repository!,
     todayOnly: todayOnly,
     onSelected: _showHistoryDetails,
   );
-  Future<void> _showHistoryDetails(SalesHistoryEntry entry) async {
-    if (!entry.isUtang) {
-      await showDialog<void>(
-        context: context,
-        builder: (_) => Dialog(
-          insetPadding: const EdgeInsets.all(16),
-          clipBehavior: Clip.antiAlias,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 760, maxHeight: 820),
-            child: SaleDetailsScreen(
-              repository: widget.repository!,
-              saleId: entry.id,
-              reversals: widget.reversals,
-            ),
-          ),
-        ),
-      );
-      return;
-    }
-    final items = await widget.repository!.utangItems(entry.id);
-    if (!mounted) return;
-    await showDialog<void>(
-      context: context,
-      builder: (d) => AlertDialog(
-        title: const Text('UTANG Sale'),
-        content: SizedBox(
-          width: 650,
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (entry.customerName != null)
-                  Text('Customer: ${entry.customerName}'),
-                Text(_saleWhen(entry.occurredAt.toLocal())),
-                const SizedBox(height: 8),
-                Text(
-                  'Status: ${entry.correctedById != null
-                      ? DisplayLabels.status('CORRECTED')
-                      : entry.status == 'REVERSED'
-                      ? DisplayLabels.status('REVERSED')
-                      : DisplayLabels.status('POSTED')}',
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
-                if (entry.correctedById != null)
-                  const Text('A corrected sale was recorded.'),
-                if (entry.correctionOfId != null)
-                  const Text('This sale replaces a corrected entry.'),
-                const Divider(),
-                ...items.map(
-                  (x) => ListTile(
-                    title: Text(x['product_name_snapshot']! as String),
-                    subtitle: Text(
-                      '${x['quantity']} × ${money(x['unit_price_centavos']! as int)}',
-                    ),
-                    trailing: Text(money(x['line_total_centavos']! as int)),
-                  ),
-                ),
-                const Divider(),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: Text(
-                    '${entry.itemCount} ${entry.itemCount == 1 ? 'item' : 'items'}\nTotal: ${money(entry.totalCentavos)}',
-                    textAlign: TextAlign.right,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        actions: [
-          FilledButton(
-            onPressed: () => Navigator.pop(d),
-            child: const Text('Close'),
-          ),
-        ],
-      ),
-    );
-  }
+  Future<void> _showHistoryDetails(SalesHistoryEntry entry) => showSaleReceipt(
+    context,
+    widget.repository!,
+    entry,
+    reversals: widget.reversals,
+  );
 }

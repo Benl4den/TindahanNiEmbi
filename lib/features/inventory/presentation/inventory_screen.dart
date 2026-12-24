@@ -3,8 +3,6 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/phone_theme.dart';
 
-import 'package:flutter/services.dart';
-
 import '../../../widgets/product_image.dart';
 
 import '../../../core/constants/app_strings.dart';
@@ -13,8 +11,14 @@ import '../../../models/inventory_movement.dart';
 import '../../../core/formatters/display_labels.dart';
 import '../../../models/product.dart';
 import '../../../repositories/inventory_repository.dart';
+import '../../../repositories/owner_prices.dart';
+import '../../../repositories/product_unit_repository.dart';
+import 'owner_price_dialog.dart';
+import 'package_stock_in_dialog.dart';
 import '../../help/help_button.dart';
 import '../../help/help_content.dart';
+
+part 'tablet_inventory.dart';
 
 class _CorrectStockDialog extends StatefulWidget {
   const _CorrectStockDialog({required this.product, required this.repository});
@@ -29,6 +33,7 @@ class _CorrectStockDialogState extends State<_CorrectStockDialog> {
   final quantity = TextEditingController();
   final otherReason = TextEditingController();
   bool adding = false;
+  bool counting = false;
   bool saving = false;
   bool submitted = false;
   String? reason;
@@ -37,7 +42,10 @@ class _CorrectStockDialogState extends State<_CorrectStockDialog> {
   String? get quantityError {
     if (!submitted) return null;
     if (quantity.text.trim().isEmpty) return 'Enter a quantity.';
-    if (amount == null || amount! <= 0) {
+    if (counting && amount == widget.product.currentQuantity) {
+      return 'Stock already matches this count.';
+    }
+    if (amount == null || (!counting && amount! <= 0)) {
       return 'Quantity must be greater than zero.';
     }
     if (newStock! < 0) return 'Cannot remove more than current stock.';
@@ -51,7 +59,9 @@ class _CorrectStockDialogState extends State<_CorrectStockDialog> {
       ? 'Describe the reason.'
       : null;
 
-  List<String> get reasons => adding
+  List<String> get reasons => counting
+      ? const ['Physical Count Correction', 'Other']
+      : adding
       ? const ['Physical Count Correction', 'Previously Missed Stock', 'Other']
       : const [
           'Damaged',
@@ -62,8 +72,11 @@ class _CorrectStockDialogState extends State<_CorrectStockDialog> {
         ];
 
   int? get amount => int.tryParse(quantity.text.trim());
+  int? get delta =>
+      newStock == null ? null : newStock! - widget.product.currentQuantity;
   int? get newStock {
     final value = amount;
+    if (counting) return value;
     if (value == null || value <= 0) return null;
     return widget.product.currentQuantity + (adding ? value : -value);
   }
@@ -81,7 +94,7 @@ class _CorrectStockDialogState extends State<_CorrectStockDialog> {
       submitted = true;
       error = null;
     });
-    final value = amount;
+    final value = delta?.abs();
     if (quantityError != null ||
         reasonError != null ||
         otherReasonError != null) {
@@ -119,7 +132,7 @@ class _CorrectStockDialogState extends State<_CorrectStockDialog> {
     try {
       await widget.repository.adjust(
         productId: widget.product.id,
-        quantityChange: adding ? value! : -value!,
+        quantityChange: delta!,
         reason: reason == 'Other'
             ? 'Other: ${otherReason.text.trim()}'
             : reason!,
@@ -148,7 +161,7 @@ class _CorrectStockDialogState extends State<_CorrectStockDialog> {
   @override
   Widget build(BuildContext context) => AlertDialog(
     scrollable: true,
-    title: const Text('Correct Stock'),
+    title: const Text('Adjust Stock'),
     content: SizedBox(
       width: 500,
       child: Column(
@@ -164,7 +177,21 @@ class _CorrectStockDialogState extends State<_CorrectStockDialog> {
             'Use this for physical count differences, damage, or missing stock. Purchases belong in Stock In.',
           ),
           const SizedBox(height: 16),
-          if (MediaQuery.sizeOf(context).width < 420)
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Set actual stock'),
+            value: counting,
+            onChanged: saving
+                ? null
+                : (v) => setState(() {
+                    counting = v;
+                    quantity.clear();
+                    reason = null;
+                    submitted = false;
+                    error = null;
+                  }),
+          ),
+          if (!counting && MediaQuery.sizeOf(context).width < 520)
             DropdownButtonFormField<bool>(
               isExpanded: true,
               initialValue: adding,
@@ -187,7 +214,7 @@ class _CorrectStockDialogState extends State<_CorrectStockDialog> {
                       });
                     },
             )
-          else
+          else if (!counting)
             SegmentedButton<bool>(
               segments: const [
                 ButtonSegment(
@@ -217,7 +244,8 @@ class _CorrectStockDialogState extends State<_CorrectStockDialog> {
             inputFormatters: [GuidedInput.whole],
             onChanged: (_) => setState(() => error = null),
             decoration: InputDecoration(
-              labelText: 'Quantity (${widget.product.baseUnitLabel})',
+              labelText:
+                  '${counting ? "Actual count" : "Quantity"} (${widget.product.baseUnitLabel})',
               border: const OutlineInputBorder(),
               errorText: quantityError,
             ),
@@ -225,7 +253,7 @@ class _CorrectStockDialogState extends State<_CorrectStockDialog> {
           const SizedBox(height: 14),
           DropdownButtonFormField<String>(
             isExpanded: true,
-            key: ValueKey(adding),
+            key: ValueKey((adding, counting)),
             initialValue: reason,
             decoration: InputDecoration(
               labelText: 'Reason',
@@ -260,7 +288,7 @@ class _CorrectStockDialogState extends State<_CorrectStockDialog> {
             'Current: ${productQuantityText(widget.product, widget.product.currentQuantity)}',
           ),
           Text(
-            'Change: ${amount == null || amount == 0 ? '—' : '${adding ? '+' : '-'}${productQuantityText(widget.product, amount!)}'}',
+            'Change: ${delta == null || delta == 0 ? '—' : '${delta! > 0 ? '+' : '-'}${productQuantityText(widget.product, delta!.abs())}'}',
           ),
           Text(
             'New stock: ${newStock == null || newStock! < 0 ? '—' : productQuantityText(widget.product, newStock!)}',
@@ -309,6 +337,9 @@ class _InventoryScreenState extends State<InventoryScreen> {
   late Future<OwnedInventoryHealth> _health;
   final _search = TextEditingController();
   ProductStockStatus? _status;
+  bool _masked = false;
+  final _expanded = <int>{};
+  void _updateTablet(VoidCallback change) => setState(change);
   final _toolbarKey = GlobalKey();
   String? _healthFilter;
   String _sort = 'Name';
@@ -317,7 +348,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
   void initState() {
     super.initState();
     _reload();
-    if (widget.openStockIn) {
+    if (widget.openStockIn && widget.repository.canAdjustStock) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _chooseAndPost());
     }
   }
@@ -340,7 +371,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
     super.dispose();
   }
 
-  Future<void> _chooseAndPost({int? initialProductId}) async {
+  Future<void> _chooseAndPost() async {
     late final List<Product> products;
     try {
       final results = await Future.wait([
@@ -372,151 +403,27 @@ class _InventoryScreenState extends State<InventoryScreen> {
       );
       return;
     }
-    var productId = products.any((p) => p.id == initialProductId)
-        ? initialProductId!
-        : products.first.id;
-    final quantity = TextEditingController();
-    final cost = TextEditingController();
-    final notes = TextEditingController();
-    final saved = await showDialog<bool>(
+    final product = await showDialog<Product>(
       context: context,
-      barrierDismissible: false,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          scrollable: true,
-          title: const Text(AppStrings.stockIn),
-          content: SizedBox(
-            width: 520,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                DropdownButtonFormField<int>(
-                  isExpanded: true,
-                  initialValue: productId,
-                  decoration: const InputDecoration(
-                    labelText: AppStrings.products,
-                    border: OutlineInputBorder(),
-                  ),
-                  items: products
-                      .map(
-                        (p) => DropdownMenuItem(
-                          value: p.id,
-                          child: Text(
-                            '${p.name} (${productQuantityText(p, p.currentQuantity)})',
-                          ),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: (v) => setDialogState(() => productId = v!),
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: quantity,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [GuidedInput.whole],
-                  decoration: const InputDecoration(
-                    labelText: AppStrings.quantity,
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  inputFormatters: [GuidedInput.money],
-                  controller: cost,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  decoration: const InputDecoration(
-                    labelText: AppStrings.unitCost,
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: notes,
-                  decoration: const InputDecoration(
-                    labelText: AppStrings.notes,
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ],
+      builder: (ctx) => SimpleDialog(
+        title: const Text('Stock In'),
+        children: [
+          for (final p in products)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(ctx, p),
+              child: Text(p.name),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () {
-                if ((int.tryParse(quantity.text) ?? 0) <= 0) {
-                  guideInput(
-                    context,
-                    'Check quantity',
-                    'Enter a positive whole number like 1 or 5.',
-                    controller: quantity,
-                    action: 'Edit quantity',
-                  );
-                  return;
-                }
-                if (cost.text.isNotEmpty &&
-                    parseMoneyCentavos(cost.text) == null) {
-                  guideInput(
-                    context,
-                    'Check unit cost',
-                    'Enter a peso amount like 12.50 or leave the optional cost blank.',
-                    controller: cost,
-                    action: 'Edit cost',
-                  );
-                  return;
-                }
-                Navigator.pop(context, true);
-              },
-              child: const Text(AppStrings.confirm),
-            ),
-          ],
-        ),
+        ],
       ),
     );
-    if (saved != true) return;
-    final amount = int.tryParse(quantity.text) ?? 0;
-    try {
-      final rawCost = cost.text.trim();
-      if (rawCost.isNotEmpty &&
-          !RegExp(r'^(?:[0-9]{1,12}(?:\.[0-9]{0,2})?|\.[0-9]{1,2})$')
-              .hasMatch(rawCost)) {
-        throw const InvalidInventoryOperation('Enter a unit cost like 12.50.');
-      }
-      final parts = rawCost.split('.');
-      final centavos = rawCost.isEmpty
-          ? null
-          : int.parse('0${parts.first}') * 100 +
-                (parts.length == 1
-                    ? 0
-                    : int.parse(parts.last.padRight(2, '0')));
-      await widget.repository.stockIn(
-        productId: productId,
-        quantity: amount,
-        unitCostCentavos: centavos,
-        notes: notes.text,
-      );
-      if (mounted) {
-        setState(_reload);
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text(AppStrings.stockSaved)));
-      }
-    } on InvalidInventoryOperation catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(e.message)));
-      }
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text(AppStrings.couldNotSave)));
-      }
-    }
+    if (!mounted || product == null) return;
+    final repo = widget.repository;
+    final saved = await showPackageStockInDialog(
+      context: context,
+      product: product,
+      repository: ProductUnitRepository(repo.db, actorRole: repo.actorRole),
+    );
+    if (saved && mounted) setState(_reload);
   }
 
   @override
@@ -611,6 +518,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                   int count(ProductStockStatus status) =>
                       pool.where((p) => p.stockStatus == status).length;
                   final phone = PhoneTheme.isPhone(context);
+                  if (!phone) _sortTabletRows(filtered, productValues, health);
                   final pad = phone ? 12.0 : 16.0;
                   final toolbar = ColoredBox(
                     key: _toolbarKey,
@@ -639,7 +547,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                                   ],
                                 )
                               else
-                                _summaryCards(summarySnapshot.data!),
+                                _tabletSummary(summarySnapshot.data!),
                               _inventoryHealth(health),
                             ],
                           ),
@@ -652,45 +560,53 @@ class _InventoryScreenState extends State<InventoryScreen> {
                         PinnedHeaderSliver(child: toolbar)
                       else
                         SliverToBoxAdapter(child: toolbar),
-                      SliverToBoxAdapter(
-                        child: Padding(
-                          padding: EdgeInsets.fromLTRB(pad, 0, pad, 24),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Wrap(
-                                spacing: 6,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: [
-                                  _filterChip('All (${pool.length})', null),
-                                  _filterChip(
-                                    'Low Stock (${count(ProductStockStatus.lowStock)})',
-                                    ProductStockStatus.lowStock,
-                                  ),
-                                  _filterChip(
-                                    'Out of Stock (${count(ProductStockStatus.outOfStock)})',
-                                    ProductStockStatus.outOfStock,
-                                  ),
-                                  if (_healthFilter != null)
-                                    InputChip(
-                                      label: Text(
-                                        '$_healthFilter (${filtered.length})',
-                                      ),
-                                      onDeleted: () =>
-                                          setState(() => _healthFilter = null),
+                      if (!phone)
+                        _tabletProducts(
+                          filtered,
+                          productValues,
+                          health.productIds,
+                        )
+                      else
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: EdgeInsets.fromLTRB(pad, 0, pad, 24),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Wrap(
+                                  spacing: 6,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    _filterChip('All (${pool.length})', null),
+                                    _filterChip(
+                                      'Low Stock (${count(ProductStockStatus.lowStock)})',
+                                      ProductStockStatus.lowStock,
                                     ),
-                                ],
-                              ),
-                              const SizedBox(height: 6),
-                              _productList(
-                                filtered,
-                                productValues,
-                                health.productIds,
-                              ),
-                            ],
+                                    _filterChip(
+                                      'Out of Stock (${count(ProductStockStatus.outOfStock)})',
+                                      ProductStockStatus.outOfStock,
+                                    ),
+                                    if (_healthFilter != null)
+                                      InputChip(
+                                        label: Text(
+                                          '$_healthFilter (${filtered.length})',
+                                        ),
+                                        onDeleted: () => setState(
+                                          () => _healthFilter = null,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                _productList(
+                                  filtered,
+                                  productValues,
+                                  health.productIds,
+                                ),
+                              ],
+                            ),
                           ),
                         ),
-                      ),
                     ],
                   );
                 },
@@ -724,6 +640,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
     final filter = PopupMenuButton<String>(
       onSelected: (value) => setState(() {
         _healthFilter = null;
+        if (!PhoneTheme.isPhone(context)) _status = null;
         _ownership = value;
       }),
       itemBuilder: (_) => const [
@@ -741,14 +658,21 @@ class _InventoryScreenState extends State<InventoryScreen> {
     );
     final sort = PopupMenuButton<String>(
       onSelected: (value) => setState(() => _sort = value),
-      itemBuilder: (_) => const [
-        PopupMenuItem(value: 'Name', child: Text('Name')),
+      itemBuilder: (_) => [
+        const PopupMenuItem(value: 'Name', child: Text('Name')),
         PopupMenuItem(value: 'Lowest Stock', child: Text('Lowest Stock')),
         PopupMenuItem(value: 'Highest Stock', child: Text('Highest Stock')),
         PopupMenuItem(
           value: 'Recently Updated',
           child: Text('Recently Updated'),
         ),
+        if (!PhoneTheme.isPhone(context))
+          for (final option in [
+            'Highest Value',
+            'Highest Margin',
+            'No Recent Sales',
+          ])
+            PopupMenuItem(value: option, child: Text(option)),
       ],
       child: _toolbarButton(Icons.sort, 'Sort: $_sort'),
     );
@@ -918,17 +842,32 @@ class _InventoryScreenState extends State<InventoryScreen> {
 
   Widget _inventoryHealth(OwnedInventoryHealth health) {
     final theme = Theme.of(context);
+    final tablet = !PhoneTheme.isPhone(context);
+    bool active(String label, ProductStockStatus? status) =>
+        tablet && (status == null ? _healthFilter == label : _status == status);
     Widget tile(
       String label,
       int count,
       MaterialColor color, [
       ProductStockStatus? status,
     ]) => Material(
-      color: color.withValues(alpha: .09),
-      borderRadius: BorderRadius.circular(10),
+      color: color.withValues(alpha: active(label, status) ? .24 : .09),
+      shape: active(label, status)
+          ? RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+              side: BorderSide(color: color),
+            )
+          : null,
+      borderRadius: active(label, status) ? null : BorderRadius.circular(10),
       child: InkWell(
         borderRadius: BorderRadius.circular(10),
         onTap: () => setState(() {
+          if (active(label, status)) {
+            _ownership = 'All products';
+            _status = null;
+            _healthFilter = null;
+            return;
+          }
           _search.clear();
           _ownership = 'Owned products';
           _status = status;
@@ -958,10 +897,12 @@ class _InventoryScreenState extends State<InventoryScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const SizedBox(height: 8),
-        Text('Inventory Health', style: theme.textTheme.titleMedium),
-        const SizedBox(height: 2),
-        Text('Owned stock', style: theme.textTheme.bodySmall),
-        const SizedBox(height: 6),
+        if (!tablet) ...[
+          Text('Inventory Health', style: theme.textTheme.titleMedium),
+          const SizedBox(height: 2),
+          Text('Owned stock', style: theme.textTheme.bodySmall),
+          const SizedBox(height: 6),
+        ],
         _tiles([
           tile('Active', health.activeProducts, Colors.green),
           tile(
@@ -1354,21 +1295,57 @@ class _InventoryScreenState extends State<InventoryScreen> {
     required bool owned,
   }) => PopupMenuButton<String>(
     tooltip: 'Inventory actions for ${product.name}',
-    onSelected: (action) {
+    shape: PhoneTheme.isPhone(context)
+        ? null
+        : RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+    color: PhoneTheme.isPhone(context)
+        ? null
+        : Theme.of(context).colorScheme.surface,
+    position: PhoneTheme.isPhone(context)
+        ? PopupMenuPosition.over
+        : PopupMenuPosition.under,
+    onSelected: (action) async {
+      final repo = widget.repository;
+      if (action != 'history' && (!owned || !repo.canAdjustStock)) return;
       if (action == 'stock') {
-        _chooseAndPost(initialProductId: product.id);
+        final saved = await showPackageStockInDialog(
+          context: context,
+          product: product,
+          repository: ProductUnitRepository(repo.db, actorRole: repo.actorRole),
+        );
+        if (saved && mounted) setState(_reload);
+      } else if (action == 'price' || action == 'prices') {
+        final saved = await showOwnerPrices(
+          context,
+          OwnerPrices(repo.db, repo.actorRole),
+          product.id,
+          action == 'prices',
+        );
+        if (saved && mounted) setState(_reload);
       } else if (action == 'adjust') {
         _correctStock(product);
       } else {
         _showHistory(productName: product.name);
       }
     },
-    itemBuilder: (_) => [
-      if (owned) const PopupMenuItem(value: 'stock', child: Text('Stock In')),
-      if (owned && widget.repository.canAdjustStock)
-        const PopupMenuItem(value: 'adjust', child: Text('Correct Stock')),
-      const PopupMenuItem(value: 'history', child: Text('Movement History')),
-    ],
+    itemBuilder: (_) => !PhoneTheme.isPhone(context)
+        ? _tabletActions(product, owned && widget.repository.canAdjustStock)
+        : [
+            if (owned && widget.repository.canAdjustStock) ...[
+              const PopupMenuItem(value: 'price', child: Text('Edit Price')),
+              const PopupMenuItem(value: 'stock', child: Text('Stock In')),
+              const PopupMenuItem(value: 'adjust', child: Text('Adjust Stock')),
+            ],
+            const PopupMenuItem(
+              value: 'history',
+              child: Text('Movement History'),
+            ),
+            if (owned && widget.repository.canAdjustStock)
+              const PopupMenuItem(
+                value: 'prices',
+                child: Text('Price History'),
+              ),
+          ],
     icon: const Icon(Icons.more_vert),
   );
 
@@ -1433,8 +1410,11 @@ class _InventoryScreenState extends State<InventoryScreen> {
                         separatorBuilder: (_, _) => const Divider(),
                         itemBuilder: (_, i) {
                           final m = movements[i];
+                          final date = m.occurredAt.toLocal();
+                          final stamp =
+                              '${MaterialLocalizations.of(context).formatShortDate(date)} · ${TimeOfDay.fromDateTime(date).format(context)}${m.actorRole == "OWNER" ? " · Owner" : ""}';
                           final details =
-                              '${DisplayLabels.movement(m.type)} • ${_movementQuantity(m, m.quantityBefore)} → ${_movementQuantity(m, m.quantityAfter)}';
+                              '$stamp\n${DisplayLabels.movement(m.type)} • ${_movementQuantity(m, m.quantityBefore)} → ${_movementQuantity(m, m.quantityAfter)}';
                           final change =
                               '${m.quantityChange >= 0 ? '+' : '-'}${_movementQuantity(m, m.quantityChange.abs())}';
                           if (MediaQuery.sizeOf(context).width < 600) {

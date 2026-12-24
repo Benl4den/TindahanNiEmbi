@@ -104,7 +104,9 @@ class CustomerLedgerEntry {
         itemCount: map['item_count'] as int?,
         firstProductName: map['first_product_name'] as String?,
         isExistingBalance: map['is_existing_balance'] == 1,
-        originalDebtDate: DateTime.tryParse(map['original_debt_date'] as String? ?? ''),
+        originalDebtDate: DateTime.tryParse(
+          map['original_debt_date'] as String? ?? '',
+        ),
         utangNote: map['utang_note'] as String?,
         paymentMethod: map['payment_method'] as String?,
         paymentReference: map['payment_reference'] as String?,
@@ -139,4 +141,21 @@ class CustomerDetails {
       ledger.where((e) => e.type == 'UTANG' || e.type == 'UTANG_REVERSAL');
   Iterable<CustomerLedgerEntry> get paymentHistory =>
       ledger.where((e) => e.type == 'PAYMENT' || e.type == 'PAYMENT_REVERSAL');
+}
+
+/// Filter the current screen snapshot without recalculating ledger balances.
+extension CustomerSearch on Future<List<Customer>> {
+  Future<List<Customer>> matching(String text) {
+    final q = text.trim().toLowerCase();
+    if (q.isEmpty) return this;
+    return then(
+      (rows) => rows
+          .where(
+            (c) =>
+                c.fullName.toLowerCase().contains(q) ||
+                (c.nickname?.toLowerCase().contains(q) ?? false),
+          )
+          .toList(growable: false),
+    );
+  }
 }

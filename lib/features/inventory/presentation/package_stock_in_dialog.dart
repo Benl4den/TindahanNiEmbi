@@ -1,6 +1,7 @@
+import '../../../repositories/owner_prices.dart';
+
 import 'package:tindahan_ni_embi/widgets/input_guidance.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../../../widgets/app_back_navigation.dart';
 
@@ -16,6 +17,7 @@ Future<bool> showPackageStockInDialog({
   int suggestedBaseQuantity = 0,
   bool tabletRestock = false,
 }) async {
+  if (repository.actorRole != "OWNER") return false;
   final packages = await repository.purchasePackages(product.id);
   if (!context.mounted) return false;
   if (packages.isEmpty) {
@@ -26,8 +28,14 @@ Future<bool> showPackageStockInDialog({
     );
     return false;
   }
+  final planned = <int, int?>{};
   final previousCosts = <int, int?>{};
   for (final package in packages) {
+    planned[package.id] = await nextPurchase(
+      repository.db,
+      product.id,
+      package.baseQuantity,
+    );
     previousCosts[package.id] = await repository.latestPackageCost(
       product.id,
       package.name,
@@ -43,7 +51,12 @@ Future<bool> showPackageStockInDialog({
           1 << 31,
         );
   final count = TextEditingController(text: '$suggested');
-  final cost = TextEditingController();
+  String initialCost(PurchasePackage p) {
+    final n = planned[p.id];
+    return n == null ? '' : (n / 100).toStringAsFixed(2);
+  }
+
+  final cost = TextEditingController(text: initialCost(selected));
   final notes = TextEditingController();
   String? error;
   var submitting = false, submitted = false;
@@ -110,7 +123,12 @@ Future<bool> showPackageStockInDialog({
                     onChanged: submitting
                         ? null
                         : (x) {
-                            if (x != null) set(() => selected = x);
+                            if (x != null) {
+                              set(() {
+                                selected = x;
+                                cost.text = initialCost(x);
+                              });
+                            }
                           },
                   ),
                   const SizedBox(height: 14),
@@ -157,7 +175,9 @@ Future<bool> showPackageStockInDialog({
                                 ? 'Enter the purchase cost.'
                                 : 'Use pesos with up to two decimal places.'
                           : null,
-                      helperText: previousCosts[selected.id] == null
+                      helperText: planned[selected.id] != null
+                          ? 'Suggested cost. Enter the actual amount paid per package.'
+                          : previousCosts[selected.id] == null
                           ? 'No previous purchase cost recorded for this package.'
                           : 'Previous cost: ${standardMoney(previousCosts[selected.id]!)} per ${selected.name}',
                       helperMaxLines: 2,

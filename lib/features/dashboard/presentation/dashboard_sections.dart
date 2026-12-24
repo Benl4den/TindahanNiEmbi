@@ -1,6 +1,6 @@
 part of 'phone_dashboard.dart';
 
-enum _Detail { sales, utang, expenses, financial, wallets }
+enum _Detail { sales, utang, expenses, financial, wallets, collections }
 
 String _dateLabel(BuildContext context, DateTimeRange dates) {
   final format = MaterialLocalizations.of(context).formatShortDate;
@@ -46,6 +46,7 @@ class _ReportSections extends StatelessWidget {
     required this.data,
     required this.hidden,
     required this.twoColumns,
+    required this.tablet,
     required this.openDetail,
     required this.openClosing,
     required this.openRanking,
@@ -55,7 +56,7 @@ class _ReportSections extends StatelessWidget {
   final Widget inventory;
   final ValueChanged<String> accounts;
   final _Overview data;
-  final bool hidden, twoColumns;
+  final bool hidden, twoColumns, tablet;
   final ValueChanged<_Detail> openDetail;
   final VoidCallback openClosing, openRanking;
   final ValueChanged<AppDestination> navigate;
@@ -129,7 +130,16 @@ class _ReportSections extends StatelessWidget {
           money(data.balances.supplier),
           () => navigate(AppDestination.consignment),
         ),
-      if (closing == null) link('Today’s closing', 'Pending', openClosing),
+      if (tablet)
+        link(
+          'Daily Closing',
+          closing == null
+              ? 'Pending'
+              : 'Closed · ${TimeOfDay.fromDateTime(closing.closedAt).format(context)}',
+          openClosing,
+        )
+      else if (closing == null)
+        link('Today’s closing', 'Pending', openClosing),
     ];
     final debt = _Panel(
       title: 'UTANG Overview',
@@ -144,19 +154,21 @@ class _ReportSections extends StatelessWidget {
             () => accounts('all'),
           ),
           link('Unpaid 31+ days now', money(late), () => accounts('late')),
-          const Divider(),
-          Text('Selected period', style: theme.textTheme.labelMedium),
-          link(
-            'New UTANG sales',
-            money(x.newUtang),
-            () => openDetail(_Detail.utang),
-          ),
-          link(
-            'Payments collected',
-            money(x.payments),
-            () => openDetail(_Detail.utang),
-          ),
-          if (data.report.utangAdded != x.newUtang)
+          if (!tablet) ...[
+            const Divider(),
+            Text('Selected period', style: theme.textTheme.labelMedium),
+            link(
+              'New UTANG sales',
+              money(x.newUtang),
+              () => openDetail(_Detail.utang),
+            ),
+            link(
+              'Payments collected',
+              money(x.payments),
+              () => openDetail(_Detail.utang),
+            ),
+          ],
+          if (!tablet && data.report.utangAdded != x.newUtang)
             link(
               'Existing balance changes',
               money(data.report.utangAdded - x.newUtang),
@@ -177,16 +189,18 @@ class _ReportSections extends StatelessWidget {
             ..._wallets(data.balances),
             ('Total balance', data.balances.gcash + data.balances.maya),
           ], hidden: hidden),
-          const Divider(),
-          Text(
-            'Service fees · Selected period',
-            style: theme.textTheme.labelLarge,
-          ),
-          _FiguresList([
-            ('GCash fees', x.serviceFeeIncome),
-            ('Maya fees', x.mayaServiceFeeIncome),
-            ('Total fees', x.serviceFeeIncome + x.mayaServiceFeeIncome),
-          ], hidden: hidden),
+          if (!tablet) ...[
+            const Divider(),
+            Text(
+              'Service fees · Selected period',
+              style: theme.textTheme.labelLarge,
+            ),
+            _FiguresList([
+              ('GCash fees', x.serviceFeeIncome),
+              ('Maya fees', x.mayaServiceFeeIncome),
+              ('Total fees', x.serviceFeeIncome + x.mayaServiceFeeIncome),
+            ], hidden: hidden),
+          ],
         ],
       ),
     );
@@ -208,53 +222,134 @@ class _ReportSections extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         gap,
-        if (alerts.isEmpty)
-          debt
-        else
+        if (tablet) ...[
+          Text('Store status now', style: theme.textTheme.titleLarge),
+          gap,
           pair(
             _Panel(
-              title: 'Needs Attention Now',
-              icon: Icons.notifications_active_outlined,
+              title: alerts.length == 1
+                  ? 'Today’s checklist'
+                  : 'Needs Attention Now',
+              icon: alerts.length == 1
+                  ? Icons.lock_clock_outlined
+                  : Icons.notifications_active_outlined,
               child: Column(children: alerts),
             ),
-            debt,
+            inventory,
           ),
-        gap,
-        pair(inventory, wallet),
-        gap,
-        if (PhoneTheme.isPhone(context))
-          ExpansionTile(
-            title: const Text('Detailed reports'),
-            children: [reports],
-          )
-        else
-          reports,
-        TextButton.icon(
-          onPressed: () => openDetail(_Detail.sales),
-          icon: const Icon(Icons.assessment_outlined),
-          label: const Text('View Reports'),
-        ),
-        if (closing != null)
-          _Panel(
-            title: 'Daily Closing',
-            icon: Icons.lock_clock_outlined,
-            onTap: openClosing,
-            child: Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 8,
-              runSpacing: 8,
+          gap,
+          pair(debt, wallet),
+          const SizedBox(height: 20),
+          Text('Selected period', style: theme.textTheme.titleLarge),
+          Text(
+            _dateLabel(
+              context,
+              DateTimeRange(
+                start: data.report.start,
+                end: DateUtils.dateOnly(data.report.points.last.at),
+              ),
+            ),
+            style: theme.textTheme.bodySmall,
+          ),
+          gap,
+          Card(
+            shape: _tabletShape(context),
+            margin: EdgeInsets.zero,
+            elevation: 0,
+            child: ExpansionTile(
+              key: const PageStorageKey('tablet-dashboard-reports'),
+              leading: const Icon(Icons.assessment_outlined),
+              title: const Text('Detailed reports'),
+              subtitle: const Text('Sales, expenses, UTANG and wallet fees'),
+              childrenPadding: const EdgeInsets.all(10),
               children: [
-                Text(
-                  'Today • Closed at ${TimeOfDay.fromDateTime(closing.closedAt).format(context)}',
+                reports,
+                gap,
+                pair(
+                  _Panel(
+                    title: 'UTANG activity',
+                    icon: Icons.people_outline,
+                    onTap: () => openDetail(_Detail.utang),
+                    child: _FiguresList([
+                      ('New UTANG sales', x.newUtang),
+                      ('Payments collected', x.payments),
+                      (
+                        'Existing balance changes',
+                        data.report.utangAdded - x.newUtang,
+                      ),
+                    ], hidden: hidden),
+                  ),
+                  _Panel(
+                    title: 'Service fees',
+                    icon: Icons.account_balance_wallet_outlined,
+                    onTap: () => openDetail(_Detail.wallets),
+                    child: _FiguresList([
+                      ('GCash fees', x.serviceFeeIncome),
+                      ('Maya fees', x.mayaServiceFeeIncome),
+                      (
+                        'Total fees',
+                        x.serviceFeeIncome + x.mayaServiceFeeIncome,
+                      ),
+                    ], hidden: hidden),
+                  ),
                 ),
-                FilledButton.tonal(
-                  onPressed: openClosing,
-                  child: const Text('View Closing'),
+                TextButton.icon(
+                  onPressed: () => openDetail(_Detail.sales),
+                  icon: const Icon(Icons.assessment_outlined),
+                  label: const Text('View Reports'),
                 ),
               ],
             ),
           ),
+        ] else ...[
+          if (alerts.isEmpty)
+            debt
+          else
+            pair(
+              _Panel(
+                title: 'Needs Attention Now',
+                icon: Icons.notifications_active_outlined,
+                child: Column(children: alerts),
+              ),
+              debt,
+            ),
+          gap,
+          pair(inventory, wallet),
+          gap,
+          if (PhoneTheme.isPhone(context))
+            ExpansionTile(
+              title: const Text('Detailed reports'),
+              children: [reports],
+            )
+          else
+            reports,
+          TextButton.icon(
+            onPressed: () => openDetail(_Detail.sales),
+            icon: const Icon(Icons.assessment_outlined),
+            label: const Text('View Reports'),
+          ),
+          if (closing != null)
+            _Panel(
+              title: 'Daily Closing',
+              icon: Icons.lock_clock_outlined,
+              onTap: openClosing,
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  Text(
+                    'Today • Closed at ${TimeOfDay.fromDateTime(closing.closedAt).format(context)}',
+                  ),
+                  FilledButton.tonal(
+                    onPressed: openClosing,
+                    child: const Text('View Closing'),
+                  ),
+                ],
+              ),
+            ),
+        ],
         gap,
         pair(
           _Panel(
@@ -277,14 +372,25 @@ class _ReportSections extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (tablet)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      'Latest across all dates',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
                 if (data.activity.isEmpty) const Text('No transactions yet.'),
                 for (final entry in data.activity) ...[
-                  _FiguresList([
-                    (
-                      hidden ? _activityType(entry.type) : entry.title,
-                      entry.amountCentavos,
-                    ),
-                  ], hidden: hidden),
+                  if (entry.type == 'INVENTORY')
+                    Text(hidden ? 'Inventory activity' : entry.title)
+                  else
+                    _FiguresList([
+                      (
+                        hidden ? _activityType(entry.type) : entry.title,
+                        entry.amountCentavos,
+                      ),
+                    ], hidden: hidden),
                   Text(
                     _activityTime(context, entry),
                     style: theme.textTheme.bodySmall,
@@ -520,6 +626,14 @@ void _showReport(
   };
   _Figures figuresFor(_Detail selection) => switch (selection) {
     _Detail.sales => [('Total Sales', report.total), ..._sales(x)],
+    _Detail.collections => [
+      ('Total Money Collected', x.totalSales + x.payments),
+      ('Paid Sales', x.totalSales),
+      ('UTANG Payments Received', x.payments),
+      ('Cash collected', x.cashSales + x.cashPayments),
+      ('GCash collected', x.gcashSales + x.gcashPayments),
+      ('Maya collected', x.mayaSales + x.mayaPayments),
+    ],
     _Detail.utang => [
       ('Net UTANG added', report.utangAdded),
       ('Product sales', x.newUtang),
@@ -567,6 +681,10 @@ void _showReport(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _FiguresList(figuresFor(selection)),
+          if (selection == _Detail.collections)
+            const Text(
+              'Includes paid product sales and UTANG payments, net of reversals. Excludes new credit sales and wallet services.',
+            ),
           if (selection == _Detail.financial)
             const Text(
               'Gross profit uses recorded sale costs or the latest priced purchase at the time of sale. Estimated operating profit adds GCash and Maya fees to gross profit and deducts operating expenses.',

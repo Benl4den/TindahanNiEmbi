@@ -96,7 +96,7 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.text('Review Sale'), findsNothing);
-    expect(find.text('1 products in cart'), findsOneWidget);
+    expect(find.text('1 product in cart'), findsOneWidget);
     expect(exits, 0);
     expect(saves, 0);
     await tester.binding.handlePopRoute();
@@ -105,7 +105,7 @@ void main() {
     await tester.tap(find.text('Stay'));
     await tester.pumpAndSettle();
     expect(exits, 0);
-    expect(find.text('1 products in cart'), findsOneWidget);
+    expect(find.text('1 product in cart'), findsOneWidget);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     await tester.tap(find.text('Leave App'));

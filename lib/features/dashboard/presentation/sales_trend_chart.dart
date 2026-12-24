@@ -12,9 +12,10 @@ class SalesTrendChart extends StatefulWidget {
     super.key,
     required this.points,
     required this.hourly,
+    this.grid = false,
   });
   final List<SalesPoint> points;
-  final bool hourly;
+  final bool hourly, grid;
   @override
   State<SalesTrendChart> createState() => _SalesTrendChartState();
 }
@@ -111,7 +112,12 @@ class _SalesTrendChartState extends State<SalesTrendChart> {
                       ? Duration.zero
                       : const Duration(milliseconds: 300),
                   builder: (_, progress, _) => CustomPaint(
-                    painter: _TrendPainter(widget.points, selected, progress),
+                    painter: _TrendPainter(
+                      widget.points,
+                      selected,
+                      progress,
+                      widget.grid,
+                    ),
                   ),
                 ),
                 if (selected != null)
@@ -165,7 +171,8 @@ class _SalesTrendChartState extends State<SalesTrendChart> {
 }
 
 class _TrendPainter extends CustomPainter {
-  const _TrendPainter(this.points, this.selected, this.progress);
+  const _TrendPainter(this.points, this.selected, this.progress, this.grid);
+  final bool grid;
   final List<SalesPoint> points;
   final int? selected;
   final double progress;
@@ -173,6 +180,13 @@ class _TrendPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (grid) {
+      final pen = Paint()..color = Colors.white.withValues(alpha: .13);
+      for (var i = 0; i <= 4; i++) {
+        final y = 8 + (size.height - 16) * i / 4;
+        canvas.drawLine(Offset(6, y), Offset(size.width - 6, y), pen);
+      }
+    }
     final low = points.fold<int>(0, (v, p) => math.min(v, p.cents));
     final high = points.fold<int>(0, (v, p) => math.max(v, p.cents));
     final span = math.max(1, high - low);
@@ -232,6 +246,7 @@ class _TrendPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_TrendPainter old) =>
+      old.grid != grid ||
       old.points != points ||
       old.selected != selected ||
       old.progress != progress;

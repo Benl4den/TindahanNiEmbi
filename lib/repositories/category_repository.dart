@@ -63,6 +63,14 @@ class SqliteCategoryRepository implements CategoryRepository {
   ];
 
   Future<void> ensureDefaultCategories() async {
+    final current = await _database.query('categories', columns: ['name']);
+    final keys = current
+        .map((r) => _comparisonKey(r['name'] as String))
+        .toSet();
+    if (defaultPhilippineCategories.every(
+      (name) => keys.contains(_comparisonKey(name)),
+    ))
+      return;
     await _database.transaction((tx) async {
       final existing = await tx.query('categories', columns: ['name']);
       final names = existing

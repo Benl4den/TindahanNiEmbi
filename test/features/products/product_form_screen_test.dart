@@ -9,6 +9,54 @@ import 'package:tindahan_ni_embi/repositories/product_repository.dart';
 import 'package:tindahan_ni_embi/services/product_photo_service.dart';
 
 void main() {
+  for (final size in [const Size(360, 640), const Size(960, 600)]) {
+    testWidgets('Edit only offers product details at $size', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final now = DateTime(2026);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ProductFormScreen(
+            repository: _FakeProducts(),
+            photoService: _FakePhotos(),
+            categories: [
+              Category(
+                id: 1,
+                name: 'Drinks',
+                isArchived: false,
+                createdAt: now,
+                updatedAt: now,
+              ),
+            ],
+            product: Product(
+              id: 1,
+              name: 'Tea',
+              categoryId: 1,
+              photoPath: '/tea.jpg',
+              purchasePriceCentavos: 100,
+              sellingPriceCentavos: 200,
+              currentQuantity: 10,
+              minimumStockLevel: 2,
+              isArchived: false,
+              createdAt: now,
+              updatedAt: now,
+            ),
+          ),
+        ),
+      );
+      expect(find.byType(TextFormField), findsNWidgets(2));
+      expect(find.text('Product Name'), findsOneWidget);
+      expect(find.text('Low Stock Alert At'), findsOneWidget);
+      expect(find.byType(DropdownButtonFormField<int>), findsOneWidget);
+      expect(find.byType(SmartPackagingEditor), findsNothing);
+      expect(find.text('Selling Price'), findsNothing);
+      expect(find.byType(Image), findsWidgets);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets(
     'Add Product form fits Android phone dialogs and long categories',
     (tester) async {

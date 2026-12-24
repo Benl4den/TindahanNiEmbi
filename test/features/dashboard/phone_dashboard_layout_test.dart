@@ -64,9 +64,7 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     expect(
-      tester
-          .getSize(find.byKey(const ValueKey('phone-quick-stock')))
-          .width,
+      tester.getSize(find.byKey(const ValueKey('phone-quick-stock'))).width,
       greaterThan(80),
     );
     expect(tester.takeException(), isNull);
@@ -137,6 +135,21 @@ void main() {
       () => InventoryRepository(db).ownedHealth(),
     );
     AppDestination? destination;
+    Future<void> waitForSummary() async {
+      for (
+        var attempt = 0;
+        attempt < 50 && find.text('Total Sales').evaluate().isEmpty;
+        attempt++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 40)),
+        );
+        await tester.pump();
+      }
+      expect(find.text('Total Sales'), findsOneWidget);
+      await tester.pumpAndSettle();
+    }
+
     for (final theme in [AppTheme.light, AppTheme.dark]) {
       for (final width in [280.0, 320.0, 360.0, 390.0]) {
         tester.view.physicalSize = Size(width, 760);
@@ -150,17 +163,15 @@ void main() {
             ),
           ),
         );
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 120)),
-        );
-        await tester.pumpAndSettle();
+        await waitForSummary();
         expect(
           find.text(
             'Good day, A very long but valid neighborhood sari-sari store name!',
           ),
           findsOneWidget,
         );
-        expect(find.text('Outstanding now'),findsOneWidget);expect(find.text('₱600.00'),findsOneWidget);
+        expect(find.text('Outstanding now'), findsOneWidget);
+        expect(find.text('₱600.00'), findsOneWidget);
         expect(
           find.byKey(const ValueKey('phone-metric-sales')),
           findsOneWidget,
@@ -202,6 +213,21 @@ void main() {
         );
       }
     }
+    await tester.pumpWidget(const SizedBox.shrink());
+    // Credit sales increase sales but do not increase collections.
+    await tester.runAsync(() async {
+      final product = (await SqliteProductRepository(db).searchActive('Drink'))
+          .single;
+      final customer = (await SqliteCustomerRepository(
+        db,
+      ).searchActive()).single;
+      await UtangRepository(db).save(
+        UtangDraft(
+          customerId: customer.id,
+          items: [UtangItemDraft(productId: product.id, quantity: 1)],
+        ),
+      );
+    });
     tester.view.physicalSize = const Size(1024, 768);
     await tester.pumpWidget(
       MaterialApp(
@@ -209,15 +235,31 @@ void main() {
         home: DashboardScreen(database: db, navigate: (_) {}),
       ),
     );
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 120)),
-    );
+    await waitForSummary();
+    expect(find.text('Total Sales'), findsOneWidget);
+    expect(find.byKey(const ValueKey('phone-metric-sales')), findsOneWidget);
+    expect(find.text('₱610.00'), findsOneWidget);
+    expect(find.text('₱20.00'), findsOneWidget);
+    expect(find.text('New UTANG Sales'), findsOneWidget);
+    expect(find.text('₱10.00'), findsAtLeastNWidgets(2));
+    for (final (label, value) in [
+      ('UTANG Payments Received', '₱200.00'),
+      ('Total Money Collected', '₱210.00'),
+    ]) {
+      expect(
+        find.descendant(
+          of: find.byKey(ValueKey('tablet-metric-$label')),
+          matching: find.text(value),
+        ),
+        findsOneWidget,
+      );
+    }
+    expect(find.byType(SalesTrendChart), findsOneWidget);
+    await tester.tap(find.byTooltip('Hide amounts'));
     await tester.pumpAndSettle();
-    expect(find.text('Dashboard'), findsOneWidget);
-    expect(find.byKey(const ValueKey('phone-metric-sales')), findsNothing);
-    expect(find.text('₱800.00'), findsOneWidget);
-    expect(find.text('₱200.00'), findsOneWidget);
-    expect(find.text('₱10.00'), findsWidgets);
+    expect(find.text('₱210.00'), findsNothing);
+    expect(find.text('₱610.00'), findsNothing);
+    expect(find.byType(SalesTrendChart), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -269,7 +311,11 @@ void main() {
       await settle();
       await tester.tap(find.byTooltip('Stock alerts'));
       expect(destination, AppDestination.restock);
-      final value = find.text(standardMoney(12345678901));final amount=find.descendant(of:find.byKey(const ValueKey('phone-metric-sales')),matching:value);
+      final value = find.text(standardMoney(12345678901));
+      final amount = find.descendant(
+        of: find.byKey(const ValueKey('phone-metric-sales')),
+        matching: value,
+      );
       final chart = find.byType(SalesTrendChart);
       for (final period in ['Today', 'This Week', 'This Month']) {
         await tester.tap(find.text(period));
@@ -279,17 +325,19 @@ void main() {
       }
       await tester.tapAt(tester.getBottomRight(chart) - const Offset(6, 8));
       await tester.pump();
-      expect(find.descendant(of:chart,matching:value),findsOneWidget);
+      expect(find.descendant(of: chart, matching: value), findsOneWidget);
       await tester.tap(find.byTooltip('Hide amounts'));
       await settle();
       expect(chart, findsNothing);
       expect(amount, findsNothing);
-      expect(value,findsNothing);expect(find.text('₱••••••'), findsAtLeastNWidgets(4));
+      expect(value, findsNothing);
+      expect(find.text('₱••••••'), findsAtLeastNWidgets(4));
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpWidget(screen);
       await settle();
       expect(chart, findsNothing);
-      expect(value,findsNothing);expect(find.text('₱••••••'), findsAtLeastNWidgets(4));
+      expect(value, findsNothing);
+      expect(find.text('₱••••••'), findsAtLeastNWidgets(4));
       await tester.tap(find.byTooltip('Show amounts'));
       await settle();
       expect(amount, findsOneWidget);
@@ -308,7 +356,7 @@ void main() {
           ('Start Sale', AppDestination.sales),
           ('Add Expense', AppDestination.expenses),
           ('Receive Stock', AppDestination.restock),
-          
+
           ('Current Inventory', AppDestination.inventory),
         ]) {
           final item = find.text(label);

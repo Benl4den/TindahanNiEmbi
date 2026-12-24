@@ -219,7 +219,7 @@ void main() {
       });
       await tester.pumpAndSettle();
       expect(find.text('Total Sales'), findsOneWidget);
-      expect(find.byType(CircularProgressIndicator),findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
       expect(find.byTooltip('Previous day'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.runAsync(() async {
@@ -256,7 +256,40 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 150));
       });
       await tester.pumpAndSettle();
-      expect(find.descendant(of:find.byKey(const ValueKey('phone-metric-sales')),matching:find.text('₱143.45')), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('phone-metric-sales')),
+          matching: find.text('₱143.45'),
+        ),
+        findsOneWidget,
+      );
+      for (final label in [
+        'Paid Sales',
+        'New UTANG Sales',
+        'UTANG Payments Received',
+        'Total Money Collected',
+        'Sales History',
+        'Stock In',
+        'Daily Closing',
+      ]) {
+        expect(find.text(label), findsOneWidget);
+      }
+      for (final width in [620.0, 960.0, 1280.0]) {
+        tester.view.physicalSize = Size(width, 600);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      }
+      await tester.tap(find.text('Select Date'));
+      await tester.pumpAndSettle();
+      expect(find.text('Single Date'), findsOneWidget);
+      expect(find.text('Date Range'), findsOneWidget);
+      await tester.tapAt(const Offset(2, 2));
+      await tester.pumpAndSettle();
+      expect(find.text('Sales Breakdown'), findsNothing);
+      await tester.ensureVisible(find.text('Detailed reports'));
+      await tester.tap(find.text('Detailed reports'));
+      await tester.pumpAndSettle();
+      expect(find.text('Sales Breakdown'), findsOneWidget);
       expect(find.text('₱20.00'), findsWidgets);
       expect(find.text('2 transactions'), findsOneWidget);
       await tester.runAsync(() async {
@@ -270,11 +303,13 @@ void main() {
             ),
           ),
         );
-        expect(find.text('Total Sales'),findsOneWidget);
+        expect(find.text('Total Sales'), findsOneWidget);
         await Future<void>.delayed(const Duration(milliseconds: 150));
       });
       await tester.pumpAndSettle();
-      expect(find.byType(CircularProgressIndicator),findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      await tester.ensureVisible(find.text('This Week'));
+      await tester.pumpAndSettle();
       for (final label in ['This Week', 'This Month']) {
         await tester.runAsync(() async {
           await tester.tap(find.text(label));
@@ -283,15 +318,14 @@ void main() {
         });
         await tester.pumpAndSettle();
         expect(find.text('Total Sales'), findsOneWidget);
-        expect(
-          find.text('2 transactions'),
-          findsOneWidget,
-        );
+        expect(find.text('2 transactions'), findsOneWidget);
       }
       for (final size in [const Size(480, 800), const Size(800, 1280)]) {
         tester.view.physicalSize = size;
         await tester.pump();
-        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 150)));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 150)),
+        );
         await tester.pumpAndSettle();
       }
       expect(find.text('Total Sales'), findsOneWidget);
@@ -316,7 +350,8 @@ void main() {
       await tester.pump();
       expect(tester.takeException(), isNull);
       await tester.runAsync(() async {
-        await tester.ensureVisible(find.text('Today'));await tester.tap(find.text('Today'));
+        await tester.ensureVisible(find.text('Today'));
+        await tester.tap(find.text('Today'));
         await tester.pump();
         await Future<void>.delayed(const Duration(milliseconds: 150));
       });

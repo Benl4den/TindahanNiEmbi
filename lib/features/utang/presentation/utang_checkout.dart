@@ -32,15 +32,20 @@ class UtangCheckoutPicker extends StatefulWidget {
 }
 
 class _State extends State<UtangCheckoutPicker> {
+  final _searchKey = GlobalKey();
   final search = TextEditingController();
-  late Future<List<Customer>> data;
+  late Future<List<Customer>> data, allCustomers;
   @override
   void initState() {
     super.initState();
     reload();
   }
 
-  void reload() => data = widget.customers.searchActive(search.text);
+  void reload() {
+    allCustomers = widget.customers.searchActive();
+    data = allCustomers.matching(search.text);
+  }
+
   Future<void> select(Customer customer) async {
     final saved = await showDialog<bool>(
       context: context,
@@ -75,6 +80,11 @@ class _State extends State<UtangCheckoutPicker> {
     );
     if (ok == true) {
       final all = await widget.customers.searchActive();
+      if (mounted)
+        setState(() {
+          allCustomers = Future.value(all);
+          data = allCustomers.matching(search.text);
+        });
       final created = all.where((x) => !before.contains(x.id));
       if (created.isNotEmpty && mounted) await select(created.first);
     }
@@ -91,9 +101,12 @@ class _State extends State<UtangCheckoutPicker> {
     builder: (context) {
       final phone = isCustomerPhone(context);
       final field = AppSearchField(
+        key: _searchKey,
         controller: search,
         hintText: 'Search customers...',
-        onChanged: (_) => setState(reload),
+        onChanged: (text) => setState(() {
+          data = allCustomers.matching(text);
+        }),
       );
       final add = FilledButton.icon(
         onPressed: create,
@@ -130,14 +143,23 @@ class _State extends State<UtangCheckoutPicker> {
             if (!phone) controls,
             Expanded(
               child: CustomScrollView(
-                keyboardDismissBehavior: phone
-                    ? ScrollViewKeyboardDismissBehavior.onDrag
-                    : ScrollViewKeyboardDismissBehavior.manual,
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.manual,
                 slivers: [
                   if (phone) SliverToBoxAdapter(child: controls),
                   FutureBuilder<List<Customer>>(
                     future: data,
                     builder: (_, s) {
+                      if (s.hasError) {
+                        return SliverToBoxAdapter(
+                          child: TextButton(
+                            onPressed: () => setState(reload),
+                            child: const Text(
+                              'Could not load customers. Retry',
+                            ),
+                          ),
+                        );
+                      }
                       final rows = s.data;
                       if (rows == null || rows.isEmpty) {
                         return SliverFillRemaining(
@@ -146,11 +168,9 @@ class _State extends State<UtangCheckoutPicker> {
                             child: rows == null
                                 ? const CircularProgressIndicator()
                                 : Text(
-                                    phone
-                                        ? (search.text.trim().isEmpty
-                                              ? 'No customers yet. Add one to get started.'
-                                              : 'No matching customers.')
-                                        : 'No UTANGAN yet.\nAdd an UTANGAN to start tracking UTANG.',
+                                    search.text.trim().isEmpty
+                                        ? 'No customers yet. Add one to get started.'
+                                        : 'No matching customers.',
                                     textAlign: TextAlign.center,
                                   ),
                           ),

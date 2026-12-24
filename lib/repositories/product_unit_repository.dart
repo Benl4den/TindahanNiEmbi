@@ -1,3 +1,5 @@
+import 'owner_prices.dart';
+
 import 'package:sqflite/sqflite.dart';
 
 import '../models/product_unit.dart';
@@ -29,6 +31,36 @@ class ProductUnitRepository {
         orderBy: 'is_default DESC,name COLLATE NOCASE',
       )).map(SellingOption.fromMap).toList(growable: false);
 
+  Future<Map<int, List<SellingOption>>> catalogOptions(
+    Iterable<int> productIds,
+  ) async {
+    final result = {for (final id in productIds) id: <SellingOption>[]};
+    final ids = result.keys.toList();
+    for (var start = 0; start < ids.length; start += 500) {
+      final chunk = ids.skip(start).take(500).toList();
+      final rows = await db.query(
+        'product_selling_options',
+        columns: [
+          'id',
+          'product_id',
+          'name',
+          'base_quantity',
+          'price_centavos',
+          'is_default',
+        ],
+        where:
+            'is_archived=0 AND product_id IN (${List.filled(chunk.length, "?").join(",")})',
+        whereArgs: chunk,
+        orderBy: 'product_id,is_default DESC,name COLLATE NOCASE',
+      );
+      for (final row in rows) {
+        final option = SellingOption.fromMap(row);
+        result[option.productId]!.add(option);
+      }
+    }
+    return result;
+  }
+
   Future<int?> latestPackageCost(int productId, String packageName) async {
     final rows = await db.rawQuery(
       '''SELECT unit_cost_centavos FROM inventory_movements
@@ -49,6 +81,7 @@ class ProductUnitRepository {
     >
     sellingOptions,
   }) async {
+    if (actorRole != "OWNER") throw StateError("Owner permission required.");
     if (purchasePackages.isEmpty ||
         sellingOptions.isEmpty ||
         purchasePackages.where((x) => x.isDefault).length != 1 ||
@@ -146,6 +179,7 @@ class ProductUnitRepository {
     int? packageCostCentavos,
     String? notes,
   }) async {
+    if (actorRole != "OWNER") throw StateError("Owner permission required.");
     if (packageCount <= 0 ||
         (packageCostCentavos != null && packageCostCentavos < 0)) {
       throw const InvalidProductUnit(
@@ -157,7 +191,9 @@ class ProductUnitRepository {
         final rows = await tx.rawQuery(
           '''SELECT p.current_quantity,p.name,k.name package_name,k.base_quantity
         FROM products p JOIN product_purchase_packages k ON k.product_id=p.id
-        WHERE p.id=? AND k.id=? AND p.is_archived=0 AND k.is_archived=0''',
+        WHERE p.id=? AND k.id=? AND p.is_archived=0 AND k.is_archived=0 AND NOT EXISTS (
+        SELECT 1 FROM product_inventory_groups m JOIN inventory_groups g ON g.id=m.inventory_group_id
+        WHERE m.product_id=p.id AND m.archived_at IS NULL AND g.code='CONSIGNMENT')''',
           [productId, packageId],
         );
         if (rows.isEmpty) {
@@ -167,6 +203,18 @@ class ProductUnitRepository {
         final perPackage = row['base_quantity']! as int,
             baseQuantity = packageCount * perPackage;
         final now = DateTime.now().toUtc().toIso8601String();
+        if (packageCount > (0x7fffffffffffffff - before) ~/ perPackage) {
+          throw const InvalidProductUnit('Quantity too large.');
+        }
+        await applyReceiptCost(
+          tx,
+          productId,
+          before,
+          packageCount,
+          perPackage,
+          packageCostCentavos,
+          now,
+        );
         final transaction = await tx.insert('inventory_transactions', {
           'type': 'STOCK_IN',
           'notes': notes,

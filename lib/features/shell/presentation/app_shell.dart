@@ -117,6 +117,7 @@ class _State extends State<AppShell> {
   int _storeIdentityRequest = 0;
   int? pendingConsignorId;
   int? pendingConsignmentProductId;
+  final _salesRail = ValueNotifier(false);
   final _railExpanded = ValueNotifier(true);
   String get role => widget.role == UserRole.owner ? 'OWNER' : 'STAFF';
 
@@ -257,30 +258,23 @@ class _State extends State<AppShell> {
     }
   }
 
+  int _countRequest = 0;
   Future<void> _refreshRestockCount() async {
-    int? activeCount;
-    int? count;
+    final request = ++_countRequest;
     try {
-      activeCount =
-          Sqflite.firstIntValue(
-            await widget.database.rawQuery(
-              'SELECT COUNT(*) FROM products WHERE is_archived=0',
-            ),
-          ) ??
-          0;
-    } catch (_) {
-      // Keep the previous count if products cannot be queried.
-    }
-    try {
-      count = (await OperationsRepository(widget.database).restock()).length;
-    } catch (_) {
-      // Restock may fail independently of the active-product count.
-    }
-    if (mounted && (activeCount != null || count != null)) {
+      final row = (await widget.database.rawQuery('''SELECT COUNT(*) active,
+      COUNT(CASE WHEN current_quantity<=minimum_stock_level THEN 1 END) needed
+      FROM products WHERE is_archived=0''')).single;
+      if (!mounted ||
+          request != _countRequest ||
+          (productCount == row['active'] && restockCount == row['needed']))
+        return;
       setState(() {
-        if (activeCount != null) productCount = activeCount;
-        if (count != null) restockCount = count;
+        productCount = row['active'] as int;
+        restockCount = row['needed'] as int;
       });
+    } catch (_) {
+      // Keep the previous counts if storage is temporarily unavailable.
     }
   }
 
@@ -288,6 +282,7 @@ class _State extends State<AppShell> {
   void dispose() {
     AppRefreshController.instance.removeListener(_dataChanged);
     _phoneSaleDetailVisible.dispose();
+    _salesRail.dispose();
     _railExpanded.dispose();
     super.dispose();
   }
@@ -489,9 +484,10 @@ class _State extends State<AppShell> {
     if (widget.role != UserRole.owner) {
       navigation.removeWhere((target, _) => !target.staffAllowed);
     }
+    final rail = selected == AppDestination.sales ? _salesRail : _railExpanded;
     final body = selected == AppDestination.sales
         ? ValueListenableBuilder<bool>(
-            valueListenable: _railExpanded,
+            valueListenable: rail,
             builder: (_, expanded, _) => _body(
               wide,
               salesColumns: wide ? (!layout.compact && expanded ? 3 : 4) : null,
@@ -521,14 +517,14 @@ class _State extends State<AppShell> {
         children: [
           if (wide)
             ValueListenableBuilder<bool>(
-              valueListenable: _railExpanded,
+              valueListenable: rail,
               builder: (context, expanded, _) => _sidebar(
                 navigation,
                 layout,
                 expanded: !layout.compact && expanded,
                 togglePanel: layout.compact
                     ? Scaffold.of(context).openDrawer
-                    : () => _railExpanded.value = !expanded,
+                    : () => rail.value = !expanded,
                 select: _select,
               ),
             ),
@@ -634,7 +630,7 @@ class _State extends State<AppShell> {
 
   Widget _managedBrands() => ManagedBrandsScreen(
     special: SpecialInventoryRepository(widget.database, actorRole: role),
-    products: SqliteProductRepository(widget.database),
+    products: SqliteProductRepository(widget.database, actorRole: role),
     inventory: InventoryRepository(widget.database, actorRole: role),
     categories: SqliteCategoryRepository(widget.database),
     photoService: LocalProductPhotoService(),
@@ -706,7 +702,8 @@ class _State extends State<AppShell> {
               : null,
           drafts: SaleDraftRepository(widget.database),
           cashServicesLauncher: CashServicesShortcut(
-            inline: !wide,
+            inline: true,
+            tabletHeader: wide,
             gcash: PaymentAccountingRepository(
               widget.database,
               actorRole: role,
@@ -814,7 +811,10 @@ class _State extends State<AppShell> {
     AppDestination.dailyClosing =>
       widget.role == UserRole.owner
           ? DailyClosingScreen(
-          exportService: UtangExportService(widget.database, actorRole: 'OWNER'),
+              exportService: UtangExportService(
+                widget.database,
+                actorRole: 'OWNER',
+              ),
               repository: OperationsRepository(widget.database),
             )
           : _denied(),

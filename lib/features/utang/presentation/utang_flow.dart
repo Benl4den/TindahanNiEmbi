@@ -1,6 +1,7 @@
 import 'package:tindahan_ni_embi/widgets/input_guidance.dart';
 
 import 'utang_accounts_layout.dart';
+import 'tablet_accounts.dart';
 import 'debt_badge.dart';
 import '../../../services/utang_aging.dart';
 
@@ -97,9 +98,7 @@ class _UtangCustomerScreenState extends State<UtangCustomerScreen> {
 
   void reload() {
     allCustomers = widget.customers.searchActive();
-    list = q.text.trim().isEmpty
-        ? allCustomers
-        : widget.customers.searchActive(q.text);
+    list = q.text.trim().isEmpty ? allCustomers : allCustomers.matching(q.text);
     ages = loadUtangAges(widget.utang.db);
   }
 
@@ -188,33 +187,41 @@ class _UtangCustomerScreenState extends State<UtangCustomerScreen> {
         ),
         body: FutureBuilder<Map<int, AccountAges>>(
           future: ages,
-          builder: (context, snapshot) => UtangAccountsLayout(
-            ages: snapshot.connectionState == ConnectionState.done
-                ? snapshot.data
-                : null,
-            ageError: snapshot.hasError,
-            ageFilter: ageFilter,
-            onAgeFilter: (value) => setState(() => ageFilter = value),
-            all: allCustomers,
-            customers: list,
-            search: q,
-            searchKey: phone ? null : _tabletSearchKey,
-            phone: phone,
-            onSearch: (value) => setState(() {
-              list = value.trim().isEmpty
-                  ? allCustomers
-                  : widget.customers.searchActive(value);
-            }),
-            onAdd: create,
-            onOpen: openCustomer,
-            onRetry: () => setState(reload),
-            export: !headerExport && widget.utang.actorRole == 'OWNER'
-                ? UtangExportService(
-                    widget.utang.db,
-                    actorRole: widget.utang.actorRole,
-                  )
-                : null,
-          ),
+          builder: (context, snapshot) {
+            final layout = UtangAccountsLayout(
+              ages: snapshot.connectionState == ConnectionState.done
+                  ? snapshot.data
+                  : null,
+              ageError: snapshot.hasError,
+              ageFilter: ageFilter,
+              onAgeFilter: (value) => setState(() => ageFilter = value),
+              all: allCustomers,
+              customers: list,
+              search: q,
+              searchKey: phone ? null : _tabletSearchKey,
+              phone: phone,
+              onSearch: (value) => setState(() {
+                list = value.trim().isEmpty
+                    ? allCustomers
+                    : allCustomers.matching(value);
+              }),
+              onAdd: create,
+              onOpen: openCustomer,
+              onRetry: () => setState(reload),
+              export: !headerExport && widget.utang.actorRole == 'OWNER'
+                  ? UtangExportService(
+                      widget.utang.db,
+                      actorRole: widget.utang.actorRole,
+                    )
+                  : null,
+            );
+            if (phone) return layout;
+            return TabletAccounts(
+              layout: layout,
+              payments: widget.payments,
+              onSale: newUtang,
+            );
+          },
         ),
       );
     },
@@ -409,16 +416,16 @@ class _UtangProductsScreenState extends State<UtangProductsScreen> {
   }
 
   Future<void> _loadOptions() async {
-    final units = ProductUnitRepository(widget.utang.db),
-        loaded = <int, List<SellingOption>>{};
-    for (final product in widget.products) {
-      loaded[product.id] = await units.sellingOptions(product.id);
-    }
+    final loaded = await ProductUnitRepository(widget.utang.db)
+        .catalogOptions(widget.products.map((p) => p.id));
     if (mounted) setState(() => options = loaded);
   }
 
   Future<void> _addProduct(Product product) async {
-    final choices = options[product.id] ?? const <SellingOption>[];
+    final choices =
+        options[product.id] ??
+        await ProductUnitRepository(widget.utang.db).sellingOptions(product.id);
+    if (!mounted) return;
     final usable = choices.isEmpty
         ? [
             SellingOption(
@@ -739,6 +746,7 @@ class UtangReviewScreen extends StatefulWidget {
 }
 
 class _UtangReviewScreenState extends State<UtangReviewScreen> {
+  late final _preview = widget.customers.details(widget.customer.id);
   bool saving = false;
   Future<void> save() async {
     if (saving) return;
@@ -779,7 +787,7 @@ class _UtangReviewScreenState extends State<UtangReviewScreen> {
   );
 
   Widget _buildContent(BuildContext context) => FutureBuilder<CustomerDetails>(
-    future: widget.customers.details(widget.customer.id),
+    future: _preview,
     builder: (_, s) {
       if (!s.hasData) {
         return const Scaffold(body: Center(child: CircularProgressIndicator()));

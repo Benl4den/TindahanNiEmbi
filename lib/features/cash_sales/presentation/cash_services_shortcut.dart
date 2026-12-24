@@ -17,13 +17,14 @@ class CashServicesShortcut extends StatefulWidget {
   const CashServicesShortcut({
     super.key,
     this.inline = false,
+    this.tabletHeader = false,
     required this.gcash,
     required this.maya,
     required this.onService,
     required this.onHistory,
   });
 
-  final bool inline;
+  final bool inline, tabletHeader;
   final PaymentAccountingRepository gcash;
   final PaymentAccountingRepository maya;
   final CashServiceAction onService;
@@ -72,8 +73,12 @@ class _CashServicesShortcutState extends State<CashServicesShortcut> {
         key: const ValueKey('cash-services-launcher'),
         onPressed: _opening ? null : _open,
         style: FilledButton.styleFrom(
-          foregroundColor: colors.onPrimaryContainer,
-          backgroundColor: colors.primaryContainer,
+          foregroundColor: widget.tabletHeader
+              ? Colors.white
+              : colors.onPrimaryContainer,
+          backgroundColor: widget.tabletHeader
+              ? const Color(0xff075bbd)
+              : colors.primaryContainer,
           minimumSize: const Size(0, 34),
           tapTargetSize: MaterialTapTargetSize.padded,
           textStyle: const TextStyle(

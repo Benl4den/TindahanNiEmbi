@@ -1,3 +1,5 @@
+import 'checkout_products.dart';
+
 import 'package:sqflite/sqflite.dart';
 
 import '../core/formatters/number_format.dart';
@@ -23,21 +25,31 @@ class UtangRepository {
   Future<void> setOriginalDate(int id, DateTime? date) async {
     if (actorRole != 'OWNER') throw StateError('Owner required');
     await _database.transaction((tx) async {
-      final rows = await tx.query('utang_transactions', columns: ['occurred_at'],
-          where: "id=? AND is_existing_balance=1 AND status='POSTED'", whereArgs: [id]);
+      final rows = await tx.query(
+        'utang_transactions',
+        columns: ['occurred_at'],
+        where: "id=? AND is_existing_balance=1 AND status='POSTED'",
+        whereArgs: [id],
+      );
       await _writeDate(tx, id, date, rows.single['occurred_at'] as String);
     });
     AppRefreshController.instance.dataChanged();
   }
 
-  Future<void> _writeDate(Transaction tx, int id, DateTime? date, String recorded) async {
+  Future<void> _writeDate(
+    Transaction tx,
+    int id,
+    DateTime? date,
+    String recorded,
+  ) async {
     final key = 'utang_original_date_$id';
     if (date == null) {
       await tx.delete('app_settings', where: 'key=?', whereArgs: [key]);
       return;
     }
     final day = DateTime(date.year, date.month, date.day);
-    if (day.isAfter(DateTime.parse(recorded).toLocal())) throw ArgumentError.value(date);
+    if (day.isAfter(DateTime.parse(recorded).toLocal()))
+      throw ArgumentError.value(date);
     await tx.insert('app_settings', {
       'key': key,
       'value': day.toIso8601String().split('T').first,
@@ -132,26 +144,15 @@ class UtangRepository {
         >[];
     final requiredByProduct = <int, int>{};
     var total = 0;
+    final catalog = await CheckoutProducts.load(txn, draft.items);
     for (final item in draft.items) {
-      final rows = await txn.query(
-        'products',
-        where: 'id = ? AND is_archived = 0',
-        whereArgs: [item.productId],
-        limit: 1,
-      );
-      if (rows.isEmpty) throw StateError('Active product not found.');
-      final row = rows.single;
+      final row = catalog.products[item.productId];
+      if (row == null) throw StateError('Active product not found.');
       if (item.quantityScale <= 0 || item.baseQuantityPerUnit <= 0) {
         throw ArgumentError('Invalid selling quantity.');
       }
       if (item.sellingOptionId != null) {
-        final option = await txn.query(
-          'product_selling_options',
-          where: 'id=? AND product_id=? AND is_archived=0',
-          whereArgs: [item.sellingOptionId, item.productId],
-          limit: 1,
-        );
-        if (option.isEmpty) {
+        if (catalog.options[item.sellingOptionId] != item.productId) {
           throw StateError(
             'The selected selling option is no longer available.',
           );
