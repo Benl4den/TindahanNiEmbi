@@ -60,10 +60,22 @@ class _State extends State<RestockScreen> {
         widget.inventory.db,
         actorRole: widget.inventory.actorRole,
       ),
-      suggestedBaseQuantity: item.suggested,
+      suggestedBaseQuantity: PhoneTheme.isPhone(context)
+          ? item.suggested
+          : item.shortage,
+      category: item.category,
       tabletRestock: !PhoneTheme.isPhone(context),
     );
-    if (saved && mounted) setState(reload);
+    if (saved && mounted) {
+      if (PhoneTheme.isPhone(context)) {
+        setState(reload);
+      } else {
+        setState(() {
+          allData = widget.operations.restock(filter: 'ALL');
+          data = allData;
+        });
+      }
+    }
   }
 
   @override
@@ -72,253 +84,371 @@ class _State extends State<RestockScreen> {
     body: PhoneTheme.isPhone(context) ? _compactBody() : _tabletBody(),
   );
 
+  String? category;
+  String sort = 'Most urgent';
+  void choose(String key) => setState(() => filter = key);
+  bool matches(RestockItem i) {
+    final q = i.product.currentQuantity;
+    return i.product.name.toLowerCase().contains(search) &&
+        (category == null || category == i.category) &&
+        switch (filter) {
+          'NEEDS' => i.shortage > 0,
+          'LOW' => q > 0 && i.shortage > 0,
+          'OUT' => q == 0,
+          'SELECTA' => i.isSelecta,
+          _ => true,
+        };
+  }
+
   Widget _tabletBody() => SafeArea(
-    child: Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1200),
-        child: FutureBuilder<List<RestockItem>>(
-          future: data,
-          builder: (context, snapshot) {
-            final ready = snapshot.connectionState == ConnectionState.done;
-            final visible = (snapshot.data ?? const <RestockItem>[])
-                .where(
-                  (item) => item.product.name.toLowerCase().contains(search),
-                )
-                .toList();
-            return CustomScrollView(
-              slivers: [
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                  sliver: SliverToBoxAdapter(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
+    child: FutureBuilder<List<RestockItem>>(
+      future: allData,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return AppStateView.error(
+            title: 'Could not load restock list',
+            actionLabel: 'Try Again',
+            onAction: () => setState(reload),
+          );
+        }
+        if (!snapshot.hasData) {
+          return const AppLoadingView(label: 'Loading restock list…');
+        }
+        final all = snapshot.data!;
+        final visible = all.where(matches).toList();
+        if (sort == 'Name') {
+          visible.sort(
+            (a, b) => a.product.name.toLowerCase().compareTo(
+              b.product.name.toLowerCase(),
+            ),
+          );
+        }
+        if (sort == 'Highest cost') {
+          visible.sort(
+            (a, b) => (b.estimatedCost ?? -1).compareTo(a.estimatedCost ?? -1),
+          );
+        }
+        final categories =
+            all
+                .map((i) => i.category)
+                .where((v) => v.isNotEmpty)
+                .toSet()
+                .toList()
+              ..sort();
+        final owner = widget.inventory.canAdjustStock;
+        return LayoutBuilder(
+          builder: (_, box) {
+            final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+            final wide = box.maxWidth >= 780 * scale;
+            return ListView.builder(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 18),
+              itemCount: 1 + (visible.isEmpty ? 1 : visible.length),
+              itemBuilder: (_, index) {
+                if (index > 0) {
+                  return visible.isEmpty
+                      ? SizedBox(height: 220, child: _emptyList())
+                      : _tabletRow(visible[index - 1], wide, owner);
+                }
+                final field = AppSearchField(
+                  controller: _tabletSearch,
+                  hintText: 'Search products',
+                  onChanged: (v) =>
+                      setState(() => search = v.trim().toLowerCase()),
+                );
+                Widget menu(
+                  String label,
+                  List<String> choices,
+                  ValueChanged<String> select,
+                ) => PopupMenuButton<String>(
+                  tooltip: label,
+                  onSelected: select,
+                  itemBuilder: (_) => [
+                    for (final v in choices)
+                      PopupMenuItem(value: v, child: Text(v)),
+                  ],
+                  child: Container(
+                    height: 48,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    decoration: BoxDecoration(
+                      border: Border.all(
+                        color: Theme.of(context).colorScheme.outlineVariant,
+                      ),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
                       children: [
-                        _tabletSummary(),
-                        const SizedBox(height: 12),
-                        AppSearchField(
-                          controller: _tabletSearch,
-                          hintText: 'Search products',
-                          onChanged: (value) => setState(
-                            () => search = value.trim().toLowerCase(),
+                        Expanded(
+                          child: Text(
+                            label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 4,
-                          children: [
-                            for (final (key, label) in const [
-                              ('ALL', 'All'),
-                              ('LOW', 'Low Stock'),
-                              ('OUT', 'Out of Stock'),
-                              ('SELECTA', 'Selecta'),
-                            ])
-                              ChoiceChip(
-                                label: Text(label),
-                                selected: filter == key,
-                                onSelected: (_) => setState(() {
-                                  filter = key;
-                                  reload();
-                                }),
-                              ),
-                          ],
-                        ),
-                        if (ready && snapshot.hasData)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 12),
-                            child: Text(
-                              '${visible.length} ${visible.length == 1 ? 'product' : 'products'}',
-                              style: Theme.of(context).textTheme.titleSmall,
-                            ),
-                          ),
+                        const Icon(Icons.expand_more),
                       ],
                     ),
                   ),
-                ),
-                if (!ready || snapshot.hasError || visible.isEmpty)
-                  SliverFillRemaining(
-                    hasScrollBody: false,
-                    child: !ready
-                        ? const AppLoadingView(label: 'Loading restock list…')
-                        : snapshot.hasError
-                        ? AppStateView.error(
-                            title: 'Could not load restock list',
-                            actionLabel: 'Try Again',
-                            onAction: () => setState(reload),
-                          )
-                        : _emptyList(),
-                  )
-                else
-                  SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                    sliver: SliverList.builder(
-                      itemCount: visible.length,
-                      itemBuilder: (_, index) => _tabletRow(visible[index]),
+                );
+                final menus = Row(
+                  children: [
+                    Expanded(
+                      child: menu(
+                        category ?? 'All categories',
+                        ['All categories', ...categories],
+                        (v) => setState(
+                          () => category = v == 'All categories' ? null : v,
+                        ),
+                      ),
                     ),
-                  ),
-              ],
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: menu(sort, [
+                        'Most urgent',
+                        'Name',
+                        if (owner) 'Highest cost',
+                      ], (v) => setState(() => sort = v)),
+                    ),
+                  ],
+                );
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _summary(all),
+                    const SizedBox(height: 12),
+                    if (wide)
+                      Row(
+                        children: [
+                          Expanded(child: field),
+                          const SizedBox(width: 12),
+                          Expanded(child: menus),
+                        ],
+                      )
+                    else ...[
+                      field,
+                      const SizedBox(height: 8),
+                      menus,
+                    ],
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        for (final (key, label) in const [
+                          ('ALL', 'All'),
+                          ('NEEDS', 'Needs Restock'),
+                          ('LOW', 'Low Stock'),
+                          ('OUT', 'Out of Stock'),
+                          ('SELECTA', 'Selecta'),
+                        ])
+                          ChoiceChip(
+                            label: Text(label),
+                            selected: filter == key,
+                            onSelected: (_) => choose(key),
+                          ),
+                        Text(
+                          '${visible.length} ${visible.length == 1 ? "product" : "products"}',
+                        ),
+                      ],
+                    ),
+                    if (wide)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        child: DefaultTextStyle.merge(
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                          child: _columns(
+                            const Text('Product'),
+                            const Text('Stock on hand'),
+                            const Text('Suggested purchase'),
+                            owner ? const Text('Est. cost') : null,
+                            const SizedBox.shrink(),
+                          ),
+                        ),
+                      ),
+                  ],
+                );
+              },
             );
           },
-        ),
-      ),
+        );
+      },
     ),
   );
 
-  Widget _tabletSummary() => FutureBuilder<List<RestockItem>>(
-    future: allData,
-    builder: (context, snapshot) {
-      if (snapshot.hasError) {
-        return TextButton(
-          onPressed: () => setState(reload),
-          child: const Text('Retry stock overview'),
-        );
-      }
-      if (!snapshot.hasData) return const LinearProgressIndicator();
-      final items = snapshot.data!;
-      final low = items
-          .where(
-            (i) =>
-                i.product.currentQuantity > 0 &&
-                i.product.currentQuantity <= i.product.minimumStockLevel,
-          )
-          .length;
-      final out = items.where((i) => i.product.currentQuantity <= 0).length;
-      final colors = Theme.of(context).colorScheme;
-      final metrics = [
-        ('Needs Restock', low + out, colors.primary),
-        ('Low Stock', low, _lowColor),
-        ('Out of Stock', out, colors.error),
-      ];
-      return Card(
-        margin: EdgeInsets.zero,
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: LayoutBuilder(
-            builder: (_, box) {
-              final stacked =
-                  box.maxWidth <
-                  MediaQuery.textScalerOf(context).scale(14) * 18;
-              return Wrap(
-                runSpacing: 6,
-                children: [
-                  for (final (label, value, color) in metrics)
-                    SizedBox(
-                      width: stacked ? box.maxWidth : box.maxWidth / 3,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 6),
-                        child: stacked
-                            ? Row(
-                                children: [
-                                  Expanded(child: Text(label)),
-                                  Text('$value'),
-                                ],
-                              )
-                            : Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    '$value',
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .headlineSmall
-                                        ?.copyWith(
-                                          color: color,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                  ),
-                                  Text(
-                                    label,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .labelLarge,
-                                  ),
-                                ],
-                              ),
+  Widget _summary(List<RestockItem> all) {
+    final out = all.where((i) => i.product.currentQuantity == 0).length;
+    final needs = all.where((i) => i.shortage > 0).length;
+    final colors = Theme.of(context).colorScheme;
+    return LayoutBuilder(
+      builder: (_, box) {
+        final stacked =
+            box.maxWidth < MediaQuery.textScalerOf(context).scale(14) * 36;
+        return Wrap(
+          spacing: 10,
+          runSpacing: 6,
+          children: [
+            for (final (key, label, n, color) in [
+              ('NEEDS', 'Needs Restock', needs, colors.primary),
+              (
+                'LOW',
+                'Low Stock',
+                needs - out,
+                Theme.of(context).brightness == Brightness.dark
+                    ? Colors.amber.shade200
+                    : Colors.brown.shade700,
+              ),
+              ('OUT', 'Out of Stock', out, colors.error),
+            ])
+              SizedBox(
+                width: stacked ? box.maxWidth : (box.maxWidth - 20) / 3,
+                child: Card(
+                  margin: EdgeInsets.zero,
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => choose(filter == key ? 'ALL' : key),
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              label,
+                              style: Theme.of(context).textTheme.titleSmall,
+                            ),
+                          ),
+                          Text(
+                            '$n',
+                            style: TextStyle(
+                              fontSize: 22,
+                              color: color,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const Icon(Icons.chevron_right),
+                        ],
                       ),
                     ),
-                ],
-              );
-            },
-          ),
-        ),
-      );
-    },
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _columns(
+    Widget name,
+    Widget stock,
+    Widget purchase,
+    Widget? cost,
+    Widget action,
+  ) => Row(
+    children: [
+      Expanded(flex: 34, child: name),
+      Expanded(flex: 20, child: stock),
+      Expanded(flex: 22, child: purchase),
+      if (cost != null) Expanded(flex: 16, child: cost),
+      SizedBox(width: 122, child: action),
+    ],
   );
 
-  Color get _lowColor => Theme.of(context).brightness == Brightness.dark
-      ? Colors.amber.shade200
-      : Colors.brown.shade700;
-
-  Widget _tabletRow(RestockItem item) {
+  Widget _tabletRow(RestockItem item, bool wide, bool owner) {
+    final p = item.product;
     final theme = Theme.of(context);
-    final product = item.product;
-    final quantity = product.currentQuantity;
-    final (status, color) = quantity <= 0
+    final (status, color) = p.currentQuantity == 0
         ? ('Out of stock', theme.colorScheme.error)
-        : quantity <= product.minimumStockLevel
-        ? ('Low stock', _lowColor)
+        : item.shortage > 0
+        ? (
+            'Low stock',
+            theme.brightness == Brightness.dark
+                ? Colors.amber.shade200
+                : Colors.brown.shade700,
+          )
         : ('In stock', theme.colorScheme.primary);
-    final details = Row(
+    final name = Row(
       children: [
         SizedBox.square(
           dimension: 44,
-          child: ProductImage(path: product.photoPath, borderRadius: 8),
+          child: ProductImage(path: p.photoPath, borderRadius: 8),
         ),
-        const SizedBox(width: 12),
+        const SizedBox(width: 10),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                product.name,
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              Wrap(
-                spacing: 10,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Text(productQuantityText(product, quantity)),
-                  Text(
-                    status,
-                    style: theme.textTheme.labelMedium?.copyWith(color: color),
-                  ),
-                ],
-              ),
+              Text(p.name, style: theme.textTheme.titleMedium),
+              Text(item.category),
               if (item.isConsignment)
-                Text(
-                  item.consignorName ?? 'Supplier stock',
-                  style: theme.textTheme.bodySmall,
-                ),
+                Text(item.consignorName ?? 'Supplier stock'),
             ],
           ),
         ),
       ],
     );
+    final stockInfo = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(productQuantityText(p, p.currentQuantity)),
+        Text(status, style: TextStyle(color: color)),
+      ],
+    );
+    final n = item.packageCount;
+    final package = p.defaultPurchasePackageName ?? 'package';
+    final suggestion = n == 0
+        ? const Text('—')
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '$n $package${n == 1 || package.endsWith("s")
+                    ? ""
+                    : package.endsWith("x")
+                    ? "es"
+                    : "s"}',
+              ),
+              Text(productQuantityText(p, n * p.defaultPurchaseBaseQuantity!)),
+            ],
+          );
+    final cost = owner
+        ? Text(
+            item.estimatedCost == null
+                ? '—'
+                : standardMoney(item.estimatedCost!),
+          )
+        : null;
     final action = FilledButton.tonal(
-      onPressed: widget.inventory.canAdjustStock ? () => stock(item) : null,
-      child: Text(item.isConsignment ? 'Receive Consignment' : 'Stock In'),
+      onPressed: owner ? () => stock(item) : null,
+      child: Text(
+        item.isConsignment ? 'Receive Consignment' : 'Stock In',
+        textAlign: TextAlign.center,
+      ),
     );
     return Card(
       margin: const EdgeInsets.only(bottom: 6),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        child: LayoutBuilder(
-          builder: (_, box) =>
-              box.maxWidth >= MediaQuery.textScalerOf(context).scale(14) * 28
-              ? Row(
-                  children: [
-                    Expanded(child: details),
-                    const SizedBox(width: 12),
-                    action,
-                  ],
-                )
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [details, const SizedBox(height: 8), action],
-                ),
-        ),
+        padding: const EdgeInsets.all(12),
+        child: wide
+            ? _columns(name, stockInfo, suggestion, cost, action)
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  name,
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 18,
+                    runSpacing: 8,
+                    children: [
+                      stockInfo,
+                      if (n > 0) ...[suggestion, ?cost],
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  action,
+                ],
+              ),
       ),
     );
   }

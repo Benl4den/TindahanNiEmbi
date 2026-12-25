@@ -10,7 +10,9 @@ import 'package:tindahan_ni_embi/services/product_photo_service.dart';
 
 void main() {
   for (final size in [const Size(360, 640), const Size(960, 600)]) {
-    testWidgets('Edit only offers product details at $size', (tester) async {
+    testWidgets('Edit offers packaging only on tablet at $size', (
+      tester,
+    ) async {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
@@ -19,7 +21,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: ProductFormScreen(
-            repository: _FakeProducts(),
+            repository: _PackagingProducts(),
             photoService: _FakePhotos(),
             categories: [
               Category(
@@ -53,6 +55,30 @@ void main() {
       expect(find.byType(SmartPackagingEditor), findsNothing);
       expect(find.text('Selling Price'), findsNothing);
       expect(find.byType(Image), findsWidgets);
+      final tile = find.text('Units & Packaging');
+      if (size.width < 600) {
+        expect(tile, findsNothing);
+      } else {
+        await tester.ensureVisible(tile);
+        await tester.tap(tile);
+        await tester.pumpAndSettle();
+        expect(find.text('Purchase packages'), findsOneWidget);
+        await tester.tap(find.text('Add selling option'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextFormField).first, 'Six Pack');
+        await tester.enterText(find.byType(TextFormField).last, '6');
+        await tester.tap(find.text('Save'));
+        await tester.pumpAndSettle();
+        expect(find.text('Price not set'), findsOneWidget);
+        expect(find.text('Deducts 6 pieces'), findsOneWidget);
+        tester.view.physicalSize = const Size(600, 960);
+        await tester.pumpAndSettle();
+        final apply = find.text('Apply packaging');
+        await tester.ensureVisible(apply);
+        await tester.tap(apply);
+        await tester.pumpAndSettle();
+        expect(find.text('Packaging changed · Save to apply'), findsOneWidget);
+      }
       expect(tester.takeException(), isNull);
     });
   }
@@ -408,6 +434,14 @@ void main() {
     expect(find.text('Low Stock Alert At'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+}
+
+class _PackagingProducts implements SqliteProductRepository {
+  @override
+  Future<ProductUnitConfiguration> unitConfiguration(int productId) async =>
+      ProductUnitPreset.forCategory('', 200);
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _FakePhotos implements ProductPhotoService {

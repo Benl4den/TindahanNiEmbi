@@ -67,6 +67,7 @@ void main() {
         26,
         27,
         28,
+        29,
       ],
     );
     expect((await db.query('app_settings')).single['value'], '0');

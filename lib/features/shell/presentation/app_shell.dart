@@ -119,6 +119,7 @@ class _State extends State<AppShell> {
   int? pendingConsignmentProductId;
   final _salesRail = ValueNotifier(false);
   final _railExpanded = ValueNotifier(true);
+  final _restockRail = ValueNotifier(false);
   String get role => widget.role == UserRole.owner ? 'OWNER' : 'STAFF';
 
   Future<void> _showAppearanceDialog() async {
@@ -284,6 +285,7 @@ class _State extends State<AppShell> {
     _phoneSaleDetailVisible.dispose();
     _salesRail.dispose();
     _railExpanded.dispose();
+    _restockRail.dispose();
     super.dispose();
   }
 
@@ -484,7 +486,11 @@ class _State extends State<AppShell> {
     if (widget.role != UserRole.owner) {
       navigation.removeWhere((target, _) => !target.staffAllowed);
     }
-    final rail = selected == AppDestination.sales ? _salesRail : _railExpanded;
+    final rail = selected == AppDestination.sales
+        ? _salesRail
+        : wide && selected == AppDestination.restock
+        ? _restockRail
+        : _railExpanded;
     final body = selected == AppDestination.sales
         ? ValueListenableBuilder<bool>(
             valueListenable: rail,

@@ -24,6 +24,7 @@ class PurchasePackageDraft {
 
 class SellingOptionDraft {
   const SellingOptionDraft({
+    this.sourceId,
     required this.name,
     required this.baseQuantity,
     required this.priceCentavos,
@@ -32,6 +33,7 @@ class SellingOptionDraft {
   final String name;
   final int baseQuantity;
   final int priceCentavos;
+  final int? sourceId;
   final bool isDefault;
 }
 

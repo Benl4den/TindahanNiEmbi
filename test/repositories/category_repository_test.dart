@@ -2,6 +2,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:tindahan_ni_embi/database/app_database.dart';
 import 'package:tindahan_ni_embi/repositories/category_repository.dart';
+import 'package:tindahan_ni_embi/models/category.dart';
+import 'package:tindahan_ni_embi/models/product.dart';
+import 'package:tindahan_ni_embi/repositories/product_repository.dart';
 
 void main() {
   sqfliteFfiInit();
@@ -20,6 +23,87 @@ void main() {
   });
 
   tearDown(() => appDatabase.close());
+
+  test(
+    'rename survives startup and preset is independent of display name',
+    () async {
+      await repository.ensureDefaultCategories();
+      final rice = (await repository.getActive()).singleWhere(
+        (c) => c.name == 'Rice',
+      );
+      await repository.update(id: rice.id, name: 'Bigas');
+      await repository.ensureDefaultCategories();
+      expect(
+        (await repository.getActive()).where((c) => c.name == 'Rice'),
+        isEmpty,
+      );
+      expect((await repository.getById(rice.id))!.preset, CategoryPreset.rice);
+      final custom = await repository.save(
+        'Rice',
+        preset: CategoryPreset.standard,
+        icon: 'shop',
+        color: 'blue',
+      );
+      expect(custom.preset, CategoryPreset.standard);
+      expect(custom.icon, 'shop');
+      expect(custom.color, 'blue');
+    },
+  );
+
+  test(
+    'transfer and merge preserve existing stock and supplier links',
+    () async {
+      final a = await repository.create('One'),
+          b = await repository.create('Two');
+      await repository.ensureDefaultCategories(onlyIfEmpty: true);
+      expect(await repository.getActive(), hasLength(2));
+      await SqliteProductRepository(database).create(
+        ProductDraft(
+          name: 'Soap',
+          categoryId: a.id,
+          photoPath: '/photo',
+          purchasePriceCentavos: 100,
+          sellingPriceCentavos: 200,
+          startingQuantity: 8,
+          minimumStockLevel: 1,
+        ),
+      );
+      final now = DateTime.now().toIso8601String();
+      await database.insert('consignors', {
+        'name': 'Supplier',
+        'default_category_id': a.id,
+        'created_at': now,
+        'updated_at': now,
+      });
+      final before = await database.query('product_selling_options');
+      final movements = await database.query('inventory_movements');
+      expect((await repository.getById(a.id))!.productCount, 1);
+      await expectLater(
+        repository.change(a.id, destination: a.id),
+        throwsA(isA<CategoryNotFoundException>()),
+      );
+      await repository.change(a.id, destination: b.id);
+      expect(await repository.products(b.id), ['Soap']);
+      await expectLater(
+        repository.archive(a.id),
+        throwsA(isA<CategoryInUse>()),
+      );
+      await repository.change(b.id, destination: a.id);
+      await repository.change(a.id, destination: b.id, archiveSource: true);
+      expect(
+        (await database.query('consignors')).single['default_category_id'],
+        b.id,
+      );
+      expect((await repository.getById(a.id))!.isArchived, isTrue);
+      await repository.restore(a.id);
+      expect(await repository.products(b.id), ['Soap']);
+      expect(await repository.getActive(), hasLength(2));
+      expect((await database.query('products')).single['current_quantity'], 8);
+      expect(await database.query('product_selling_options'), before);
+      expect(await database.query('inventory_movements'), movements);
+      expect(await database.rawQuery('PRAGMA foreign_key_check'), isEmpty);
+    },
+  );
 
   test('creates and reads active categories in alphabetical order', () async {
     final drinks = await repository.create('  Mga   Ilimnon  ');
@@ -91,6 +175,16 @@ void main() {
         'updated_at': now,
       });
 
+      await expectLater(
+        repository.archive(category.id),
+        throwsA(isA<CategoryInUse>()),
+      );
+      await database.update(
+        'products',
+        {'is_archived': 1},
+        where: 'id=?',
+        whereArgs: [productId],
+      );
       await repository.archive(category.id);
       final product = (await database.query(
         'products',

@@ -39,7 +39,8 @@ class _State extends State<TindahanNiEmbiApp> {
 
   Future<Database> _bootstrap() async {
     final database = await db.database;
-    await SqliteCategoryRepository(database).ensureDefaultCategories();
+    await SqliteCategoryRepository(database)
+        .ensureDefaultCategories(onlyIfEmpty: true);
     final settings = SettingsService(database);
     if (Platform.isAndroid) {
       try {

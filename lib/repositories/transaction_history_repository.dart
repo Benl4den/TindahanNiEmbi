@@ -99,7 +99,7 @@ class TransactionHistoryRepository {
           [entry.id],
         )).single;
         final items = await db.query(
-          'cash_sale_items',
+          'all_cash_sale_items',
           where: 'cash_sale_id=?',
           whereArgs: [entry.id],
           orderBy: 'id',
@@ -111,7 +111,7 @@ class TransactionHistoryRepository {
           [entry.id],
         )).single;
         final items = await db.query(
-          'utang_transaction_items',
+          'all_utang_transaction_items',
           where: 'utang_transaction_id=?',
           whereArgs: [entry.id],
           orderBy: 'id',

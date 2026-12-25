@@ -182,7 +182,7 @@ class ReversalRepository {
       );
     }
     final isExistingBalance = !cash && header['is_existing_balance'] == 1;
-    final inv = isExistingBalance
+    final inv = isExistingBalance || items.isEmpty
         ? null
         : await tx.insert('inventory_transactions', {
             'type': 'REVERSAL',

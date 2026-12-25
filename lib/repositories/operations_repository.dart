@@ -14,11 +14,34 @@ class RestockItem {
     this.isSelecta, {
     this.consignorId,
     this.consignorName,
+    this.category = '',
+    this.plannedCost,
   });
   final Product product;
   final bool isConsignment, isSelecta;
   final int? consignorId;
   final String? consignorName;
+  final String category;
+  final int? plannedCost;
+  // Reach one unit above the inclusive low-stock boundary.
+  int get shortage =>
+      product.currentQuantity > product.minimumStockLevel ? 0 : suggested + 1;
+  int get packageCount {
+    final size = product.defaultPurchaseBaseQuantity;
+    return size == null || isConsignment || shortage == 0
+        ? 0
+        : 1 + (shortage - 1) ~/ size;
+  }
+
+  int? get estimatedCost {
+    final cost = plannedCost ?? product.purchasePriceCentavos;
+    return packageCount == 0 ||
+            (cost == 0 && plannedCost == null) ||
+            cost > 0x7fffffffffffffff ~/ packageCount
+        ? null
+        : cost * packageCount;
+  }
+
   int get suggested =>
       (product.minimumStockLevel - product.currentQuantity).clamp(0, 1 << 31);
 }
@@ -423,17 +446,24 @@ class OperationsRepository {
 
   Future<List<RestockItem>> restock({String filter = 'NEEDS'}) async {
     final rows = await db.rawQuery('''SELECT p.*,
+      cat.name AS category_name,k.name AS default_purchase_package_name,
+      k.base_quantity AS default_purchase_base_quantity, plan.value AS planned_cost,
       EXISTS(SELECT 1 FROM product_inventory_groups m JOIN inventory_groups g ON g.id=m.inventory_group_id WHERE m.product_id=p.id AND m.archived_at IS NULL AND g.code='CONSIGNMENT') consigned,
       EXISTS(SELECT 1 FROM product_inventory_groups m JOIN inventory_groups g ON g.id=m.inventory_group_id WHERE m.product_id=p.id AND m.archived_at IS NULL AND g.code='SELECTA') selecta,
       (SELECT b.consignor_id FROM consignment_batches b JOIN consignors c ON c.id=b.consignor_id WHERE b.product_id=p.id AND c.is_archived=0 ORDER BY b.received_at DESC,b.id DESC LIMIT 1) consignor_id,
       (SELECT c.name FROM consignment_batches b JOIN consignors c ON c.id=b.consignor_id WHERE b.product_id=p.id AND c.is_archived=0 ORDER BY b.received_at DESC,b.id DESC LIMIT 1) consignor_name
-      FROM products p WHERE p.is_archived=0 ORDER BY p.name COLLATE NOCASE''');
+      FROM products p LEFT JOIN categories cat ON cat.id=p.category_id
+      LEFT JOIN product_purchase_packages k ON k.product_id=p.id AND k.is_default=1 AND k.is_archived=0
+      LEFT JOIN app_settings plan ON plan.key='next_purchase_'||p.id||'_'||k.base_quantity
+      WHERE p.is_archived=0 ORDER BY p.name COLLATE NOCASE''');
     final result = rows
         .map(
           (x) => RestockItem(
             Product.fromMap(x),
             x['consigned'] == 1,
             x['selecta'] == 1,
+            category: x['category_name'] as String? ?? '',
+            plannedCost: int.tryParse(x['planned_cost']?.toString() ?? ''),
             consignorId: x['consignor_id'] as int?,
             consignorName: x['consignor_name'] as String?,
           ),

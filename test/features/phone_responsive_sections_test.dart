@@ -74,10 +74,7 @@ void main() {
           final current = Theme.of(context);
           expect(PhoneTheme.isPhone(context), width < 900);
           expect(current.brightness, theme.brightness);
-          expect(
-            current.appBarTheme.toolbarHeight,
-            width < 900 ? 48 : 56,
-          );
+          expect(current.appBarTheme.toolbarHeight, width < 900 ? 48 : 56);
           expect(
             current.textTheme.bodyMedium?.fontSize,
             width < 900 ? 13 : theme.textTheme.bodyMedium?.fontSize,
@@ -165,7 +162,7 @@ void main() {
             expect(tester.widget<ChoiceChip>(all).selected, isTrue);
             expect(
               find.widgetWithText(ChoiceChip, 'Needs Restock'),
-              findsNothing,
+              size.width == 1200 ? findsOneWidget : findsNothing,
             );
           }
           expect(
@@ -304,7 +301,11 @@ void main() {
     );
     await tester.pumpAndSettle();
     final actions = find.byTooltip('Inventory actions for Test Product');
-    await tester.scrollUntilVisible(actions,180,scrollable:find.byType(Scrollable).first);
+    await tester.scrollUntilVisible(
+      actions,
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.pumpAndSettle();
     await tester.tap(actions);
     await tester.pumpAndSettle();

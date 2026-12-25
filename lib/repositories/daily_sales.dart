@@ -55,7 +55,7 @@ extension DailySales on CashSaleRepository {
       final owner = actorRole == 'OWNER';
       // Match dashboard cost estimates. Never use today's product price.
       final cost = owner
-          ? '''COALESCE(
+          ? '''COALESCE(i.quick_cost*i.quantity,
        (SELECT SUM(COALESCE(a.actual_payable_centavos,a.payable_centavos)) FROM consignment_allocations a WHERE a.$item=i.id),
        (SELECT b.cost_centavos FROM brand_sale_attributions b WHERE b.$item=i.id ORDER BY b.id LIMIT 1),
        (SELECT (COALESCE(i.total_base_quantity,i.quantity)*v.unit_cost_centavos*COALESCE(v.entered_quantity,v.quantity_change)+v.quantity_change/2)/v.quantity_change
@@ -72,7 +72,7 @@ extension DailySales on CashSaleRepository {
        COALESCE(i.total_base_quantity,i.quantity) qty,COALESCE(i.base_unit_snapshot,'piece') unit,
        $cost cost
        FROM ${credit ? 'utang_transactions' : 'cash_sales'} s
-       JOIN ${credit ? 'utang_transaction_items' : 'cash_sale_items'} i ON i.$parent=s.id
+       JOIN ${credit ? 'all_utang_transaction_items' : 'all_cash_sale_items'} i ON i.$parent=s.id
        ${credit ? 'JOIN customers c ON c.id=s.customer_id' : 'LEFT JOIN sale_payments sp ON sp.cash_sale_id=s.id'}
        WHERE s.occurred_at>=? AND s.occurred_at<? ${credit ? 'AND COALESCE(s.is_existing_balance,0)=0' : ''}''';
     }

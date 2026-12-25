@@ -4,6 +4,8 @@ import '../../../core/constants/app_strings.dart';
 import '../../../models/category.dart';
 import '../../../repositories/category_repository.dart';
 import 'category_form_screen.dart';
+import '../../../core/theme/phone_theme.dart';
+import 'tablet_categories.dart';
 import '../../../widgets/app_state_view.dart';
 
 class CategoriesScreen extends StatefulWidget {
@@ -62,7 +64,19 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
       ),
     );
     if (confirmed != true) return;
-    await widget.repository.archive(category.id);
+    try {
+      await widget.repository.archive(category.id);
+    } on CategoryInUse {
+      if (mounted) {
+        _message(
+          'Move active products and supplier defaults before archiving.',
+        );
+      }
+      return;
+    } catch (_) {
+      if (mounted) _message('Could not archive category.');
+      return;
+    }
     if (!mounted) return;
     setState(_reload);
     _message(AppStrings.categoryArchived);
@@ -75,6 +89,10 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final repo = widget.repository;
+    if (!PhoneTheme.isPhone(context) && repo is SqliteCategoryRepository) {
+      return TabletCategories(repository: repo);
+    }
     return Scaffold(
       appBar: AppBar(
         leading: IconButton(

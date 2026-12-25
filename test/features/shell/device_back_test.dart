@@ -59,6 +59,8 @@ void main() {
       ),
     );
     await settleDatabase(tester);
+    await tester.tap(find.byTooltip('Expand navigation'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Inventory').first);
     await settleDatabase(tester);
     expect(find.text('Search inventory'), findsOneWidget);

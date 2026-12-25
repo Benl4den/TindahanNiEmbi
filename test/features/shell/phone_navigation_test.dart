@@ -349,6 +349,8 @@ void main() {
       () async => Future<void>.delayed(const Duration(milliseconds: 150)),
     );
     await tester.pump(const Duration(milliseconds: 350));
+    await tester.tap(find.byTooltip('Expand navigation'));
+    await tester.pumpAndSettle();
     final sidebar = find.byType(Scrollable).first;
     await tester.scrollUntilVisible(
       find.text('Categories'),

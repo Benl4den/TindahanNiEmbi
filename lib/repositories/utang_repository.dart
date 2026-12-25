@@ -143,9 +143,11 @@ class UtangRepository {
           })
         >[];
     final requiredByProduct = <int, int>{};
-    var total = 0;
+    final quick = QuickLines(draft.items);
+    var total = quick.total;
     final catalog = await CheckoutProducts.load(txn, draft.items);
     for (final item in draft.items) {
+      if (item.isQuick) continue;
       final row = catalog.products[item.productId];
       if (row == null) throw StateError('Active product not found.');
       if (item.quantityScale <= 0 || item.baseQuantityPerUnit <= 0) {
@@ -169,6 +171,9 @@ class UtangRepository {
       final price =
           item.unitPriceCentavos ?? row['selling_price_centavos']! as int;
       final line = item.lineTotalCentavos(price);
+      if (line > 0x7fffffffffffffff - total) {
+        throw ArgumentError('Sale total too large.');
+      }
       total += line;
       productRows.add((
         draft: item,
@@ -195,15 +200,18 @@ class UtangRepository {
       where: 'id=?',
       whereArgs: [utangId],
     );
-    final inventoryTransactionId = await txn.insert('inventory_transactions', {
-      'type': 'UTANG',
-      'reference_number': reference,
-      'notes': draft.notes,
-      'occurred_at': now,
-      'created_at': now,
-    });
+    final inventoryTransactionId = productRows.isEmpty
+        ? null
+        : await txn.insert('inventory_transactions', {
+            'type': 'UTANG',
+            'reference_number': reference,
+            'notes': draft.notes,
+            'occurred_at': now,
+            'created_at': now,
+          });
 
-    var verifiedTotal = 0;
+    await quick.post(txn, now, credit: utangId);
+    var verifiedTotal = quick.total;
     final runningStock = <int, int>{};
     for (final entry in productRows) {
       final item = entry.draft;
@@ -273,7 +281,7 @@ class UtangRepository {
     await txn.insert('activity_logs', {
       'event_type': 'UTANG_CREATED',
       'description':
-          'UTANG $reference created for ${customer.single['full_name']} — ${standardMoney(total)}',
+          'UTANG $reference created for ${customer.single['full_name']} — ${standardMoney(total)}${quick.count == 0 ? '' : ' · Quick Item × ${quick.count}'}',
       'actor_role': actorRole,
       'actor_name': CurrentActor.labelFor(actorRole),
       'related_entity_type': 'UTANG',

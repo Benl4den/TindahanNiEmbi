@@ -2,6 +2,37 @@ import '../../models/product.dart';
 import '../../models/product_unit.dart';
 import '../../models/utang_draft.dart';
 
+/// Cart-only identity. Never insert this into products.
+class QuickItem extends Product {
+  QuickItem({
+    required super.id,
+    required this.itemName,
+    required this.cost,
+    required int price,
+  }) : super(
+         categoryId: 0,
+         name: '$itemName (Quick Item)',
+         photoPath: '',
+         purchasePriceCentavos: cost ?? 0,
+         sellingPriceCentavos: price,
+         currentQuantity: 999999,
+         minimumStockLevel: 0,
+         isArchived: false,
+         createdAt: DateTime.utc(1970),
+         updatedAt: DateTime.utc(1970),
+       );
+  final String itemName;
+  final int? cost;
+  SellingOption get option => SellingOption(
+    id: id,
+    productId: id,
+    name: 'Piece',
+    baseQuantity: 1,
+    priceCentavos: sellingPriceCentavos,
+    isDefault: true,
+  );
+}
+
 class SaleCartLine {
   const SaleCartLine({
     required this.product,
@@ -25,6 +56,8 @@ class SaleCartLine {
   String get displayQuantity => '$quantityText $displayUnit';
   UtangItemDraft toDraft() => UtangItemDraft(
     productId: product.id,
+    quickName: product is QuickItem ? (product as QuickItem).itemName : null,
+    quickCost: product is QuickItem ? (product as QuickItem).cost : null,
     quantity: quantityScale == 1 ? quantityValue : 1,
     sellingOptionId: option.id > 0 ? option.id : null,
     sellingOptionName: option.name,

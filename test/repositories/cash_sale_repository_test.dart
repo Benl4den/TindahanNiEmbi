@@ -243,7 +243,7 @@ void main() {
     },
   );
   test('V2 installed and cash sale atomically snapshots and deducts', () async {
-    expect(AppDatabase.schemaVersion, 28);
+    expect(AppDatabase.schemaVersion, 29);
     expect(
       (await db.query(
         'schema_migrations',
@@ -278,6 +278,7 @@ void main() {
         26,
         27,
         28,
+        29,
       ],
     );
     final id = await CashSaleRepository(db)
@@ -449,6 +450,7 @@ void main() {
         26,
         27,
         28,
+        29,
       ],
     );
     expect(

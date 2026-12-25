@@ -15,10 +15,10 @@ Future<int?> dashboardCostOfSales(
   var total = 0;
   var itemSales = 0;
   for (final (sales, items, parent, item) in const [
-    ('cash_sales', 'cash_sale_items', 'cash_sale_id', 'cash_sale_item_id'),
+    ('cash_sales', 'all_cash_sale_items', 'cash_sale_id', 'cash_sale_item_id'),
     (
       'utang_transactions',
-      'utang_transaction_items',
+      'all_utang_transaction_items',
       'utang_transaction_id',
       'utang_item_id',
     ),
@@ -34,12 +34,12 @@ Future<int?> dashboardCostOfSales(
         JOIN $sales s ON s.id=r.$parent
         WHERE r.occurred_at>=? AND r.occurred_at<?
       ), sold AS (
-        SELECT i.id, i.product_id, COALESCE(i.total_base_quantity,i.quantity) qty,
+        SELECT i.id, i.product_id, i.quick_cost, COALESCE(i.total_base_quantity,i.quantity) qty,
           i.line_total_centavos, m.occurred_at, SUM(m.sign) sign
         FROM movements m JOIN $items i ON i.$parent=m.id
         GROUP BY i.id HAVING SUM(m.sign)<>0
       )
-      SELECT s.sign, s.qty, s.line_total_centavos, COALESCE(
+      SELECT s.sign, s.qty, s.line_total_centavos, COALESCE(s.quick_cost*s.qty,
         (SELECT SUM(COALESCE(a.actual_payable_centavos,a.payable_centavos))
          FROM consignment_allocations a WHERE a.$item=s.id),
         (SELECT b.cost_centavos FROM brand_sale_attributions b
@@ -159,7 +159,8 @@ class DashboardRepository {
       outOfStock: (p['out_stock'] as int?) ?? 0,
       outstandingCentavos: debt,
       stockOutToday: out,
-      inventoryValueCentavos: await InventoryRepository(db).inventoryValueCentavos(),
+      inventoryValueCentavos: await InventoryRepository(db)
+          .inventoryValueCentavos(),
       supplierPayableCentavos: supplier,
       selectaLowStock: selectaLow,
     );

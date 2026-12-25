@@ -89,9 +89,11 @@ class CashSaleRepository {
           })
         >[];
     final requiredByProduct = <int, int>{};
-    var total = 0;
+    final quick = QuickLines(items);
+    var total = quick.total;
     final catalog = await CheckoutProducts.load(tx, items);
     for (final i in items) {
+      if (i.isQuick) continue;
       final row = catalog.products[i.productId];
       if (row == null) throw StateError('Product unavailable');
       final stock = row['current_quantity']! as int;
@@ -116,6 +118,9 @@ class CashSaleRepository {
       final price =
           i.unitPriceCentavos ?? row['selling_price_centavos']! as int;
       final line = i.lineTotalCentavos(price);
+      if (line > 0x7fffffffffffffff - total) {
+        throw ArgumentError('Sale total too large.');
+      }
       total += line;
       loaded.add((
         item: i,
@@ -147,13 +152,16 @@ class CashSaleRepository {
       actorRole: actorRole,
       occurredAt: now,
     );
-    final inv = await tx.insert('inventory_transactions', {
-      'type': 'CASH_SALE',
-      'reference_number': reference,
-      'occurred_at': now,
-      'created_at': now,
-    });
-    var verified = 0, count = 0;
+    final inv = loaded.isEmpty
+        ? null
+        : await tx.insert('inventory_transactions', {
+            'type': 'CASH_SALE',
+            'reference_number': reference,
+            'occurred_at': now,
+            'created_at': now,
+          });
+    await quick.post(tx, now, cash: sale);
+    var verified = quick.total, count = quick.count;
     final runningStock = <int, int>{};
     for (final x in loaded) {
       final price = x.price,
@@ -214,7 +222,7 @@ class CashSaleRepository {
     await tx.insert('activity_logs', {
       'event_type': 'SALES_CASH_SALE',
       'description':
-          '${paymentMethod.label} sale $reference completed — ${standardMoney(total)}',
+          '${paymentMethod.label} sale $reference completed — ${standardMoney(total)}${quick.count == 0 ? '' : ' · Quick Item × ${quick.count}'}',
       'actor_role': actorRole,
       'actor_name': CurrentActor.labelFor(actorRole),
       'related_entity_type': 'CASH_SALE',
@@ -237,7 +245,7 @@ class CashSaleRepository {
 
   Future<CashSaleResult?> latest() async {
     final rows = await db.rawQuery(
-      "SELECT s.*,COALESCE(sp.payment_method_display,sp.payment_method,'CASH') payment_method,COALESCE(sp.payment_reference,sp.gcash_reference) gcash_reference,COALESCE(SUM(i.quantity),0) item_count FROM cash_sales s LEFT JOIN sale_payments sp ON sp.cash_sale_id=s.id LEFT JOIN cash_sale_items i ON i.cash_sale_id=s.id WHERE s.status='POSTED' GROUP BY s.id ORDER BY s.occurred_at DESC,s.id DESC LIMIT 1",
+      "SELECT s.*,COALESCE(sp.payment_method_display,sp.payment_method,'CASH') payment_method,COALESCE(sp.payment_reference,sp.gcash_reference) gcash_reference,COALESCE(SUM(i.quantity),0) item_count FROM cash_sales s LEFT JOIN sale_payments sp ON sp.cash_sale_id=s.id LEFT JOIN all_cash_sale_items i ON i.cash_sale_id=s.id WHERE s.status='POSTED' GROUP BY s.id ORDER BY s.occurred_at DESC,s.id DESC LIMIT 1",
     );
     return rows.isEmpty ? null : CashSaleResult.fromMap(rows.single);
   }
@@ -275,7 +283,7 @@ class CashSaleRepository {
     );
     if (rows.isEmpty) throw StateError('Sale not found.');
     final items = await db.query(
-      'cash_sale_items',
+      'all_cash_sale_items',
       where: 'cash_sale_id=?',
       whereArgs: [id],
       orderBy: 'id',
@@ -295,7 +303,7 @@ class CashSaleRepository {
         COALESCE(sp.payment_method_display,sp.payment_method,'CASH') payment_method,COALESCE(sp.payment_reference,sp.gcash_reference) gcash_reference,
         (SELECT replacement_entity_id FROM transaction_corrections c WHERE c.entity_type='CASH_SALE' AND c.original_entity_id=s.id) corrected_by_id,
         (SELECT original_entity_id FROM transaction_corrections c WHERE c.entity_type='CASH_SALE' AND c.replacement_entity_id=s.id) correction_of_id
-      FROM cash_sales s LEFT JOIN sale_payments sp ON sp.cash_sale_id=s.id LEFT JOIN cash_sale_items i ON i.cash_sale_id=s.id
+      FROM cash_sales s LEFT JOIN sale_payments sp ON sp.cash_sale_id=s.id LEFT JOIN all_cash_sale_items i ON i.cash_sale_id=s.id
       WHERE ? IN ('ALL',COALESCE(sp.payment_method_display,sp.payment_method,'CASH')) GROUP BY s.id
       UNION ALL
       SELECT u.id,u.reference,'UTANG',c.full_name,u.occurred_at,
@@ -304,7 +312,7 @@ class CashSaleRepository {
         (SELECT replacement_entity_id FROM transaction_corrections tc WHERE tc.entity_type='UTANG' AND tc.original_entity_id=u.id),
         (SELECT original_entity_id FROM transaction_corrections tc WHERE tc.entity_type='UTANG' AND tc.replacement_entity_id=u.id)
       FROM utang_transactions u JOIN customers c ON c.id=u.customer_id
-      LEFT JOIN utang_transaction_items i ON i.utang_transaction_id=u.id
+      LEFT JOIN all_utang_transaction_items i ON i.utang_transaction_id=u.id
       WHERE ? IN ('ALL','UTANG') AND COALESCE(u.is_existing_balance,0)=0 GROUP BY u.id)
       ORDER BY occurred_at DESC,id DESC LIMIT 100
     ''',
@@ -314,7 +322,7 @@ class CashSaleRepository {
   }
 
   Future<List<Map<String, Object?>>> utangItems(int id) => db.query(
-    'utang_transaction_items',
+    'all_utang_transaction_items',
     where: 'utang_transaction_id=?',
     whereArgs: [id],
     orderBy: 'id',

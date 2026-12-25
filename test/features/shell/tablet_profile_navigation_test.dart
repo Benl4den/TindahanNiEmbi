@@ -41,6 +41,8 @@ void main() {
 
       await tester.pumpWidget(shell(UserRole.owner, AppTheme.light));
       await _flush(tester);
+      await tester.tap(find.byTooltip('Expand navigation'));
+      await tester.pumpAndSettle();
       expect(find.byType(NavigationBar), findsNothing);
       final sidebar = find.byType(Scrollable).first;
       final profileEntry = find.descendant(
@@ -97,6 +99,15 @@ void main() {
       await tester.binding.handlePopRoute();
       await _flush(tester);
       expect(find.byType(TindahanProfileScreen), findsNothing);
+      // Sales remembers its own rail state independently of the profile.
+      await tester.tap(find.byTooltip('Collapse navigation'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        collapsedProfileEntry,
+        260,
+        scrollable: sidebar,
+      );
+      await tester.pumpAndSettle();
       await tester.tap(collapsedProfileEntry);
       await _flush(tester);
       expect(find.byType(TindahanProfileScreen), findsOneWidget);

@@ -63,7 +63,10 @@ class UtangExportService {
         LEFT JOIN utang_transactions u ON u.id=l.utang_transaction_id
         LEFT JOIN utang_payments p ON p.id=l.payment_id
         ORDER BY l.occurred_at,l.id''');
-      final items = await tx.query('utang_transaction_items', orderBy: 'id');
+      final items = await tx.query(
+        'all_utang_transaction_items',
+        orderBy: 'id',
+      );
       final settings = await tx.query(
         'app_settings',
         where: 'key=?',

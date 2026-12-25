@@ -1,3 +1,4 @@
+import '../../../widgets/product_image.dart';
 import '../../../repositories/owner_prices.dart';
 
 import 'package:tindahan_ni_embi/widgets/input_guidance.dart';
@@ -16,6 +17,7 @@ Future<bool> showPackageStockInDialog({
   required ProductUnitRepository repository,
   int suggestedBaseQuantity = 0,
   bool tabletRestock = false,
+  String category = '',
 }) async {
   if (repository.actorRole != "OWNER") return false;
   final packages = await repository.purchasePackages(product.id);
@@ -39,6 +41,7 @@ Future<bool> showPackageStockInDialog({
     previousCosts[package.id] = await repository.latestPackageCost(
       product.id,
       package.name,
+      baseQuantity: tabletRestock ? package.baseQuantity : null,
     );
   }
   if (!context.mounted) return false;
@@ -52,7 +55,11 @@ Future<bool> showPackageStockInDialog({
         );
   final count = TextEditingController(text: '$suggested');
   String initialCost(PurchasePackage p) {
-    final n = planned[p.id];
+    final n =
+        planned[p.id] ??
+        (tabletRestock && p.isDefault && product.purchasePriceCentavos > 0
+            ? product.purchasePriceCentavos
+            : null);
     return n == null ? '' : (n / 100).toStringAsFixed(2);
   }
 
@@ -70,21 +77,137 @@ Future<bool> showPackageStockInDialog({
         final total = packagesCount * selected.baseQuantity;
         final packageName = selected.name.trim();
         final shortName = packageName.length <= 16;
+        Widget step(int delta) => IconButton.filledTonal(
+          tooltip: delta < 0 ? 'Decrease quantity' : 'Increase quantity',
+          onPressed: submitting || packagesCount + delta < 1
+              ? null
+              : () => set(() {
+                  count.text = '${packagesCount + delta}';
+                  error = null;
+                }),
+          icon: Icon(delta < 0 ? Icons.remove : Icons.add),
+        );
+        final quantityField = TextField(
+          controller: count,
+          enabled: !submitting,
+          textAlign: tabletRestock ? TextAlign.center : TextAlign.start,
+          inputFormatters: [GuidedInput.whole],
+          keyboardType: TextInputType.number,
+          decoration: InputDecoration(
+            prefixIcon: tabletRestock ? step(-1) : null,
+            suffixIcon: tabletRestock ? step(1) : null,
+            labelText: tabletRestock
+                ? '${_pluralPackage(packageName)} received'
+                : shortName
+                ? 'Number of ${_pluralPackage(packageName)}'
+                : 'Packages received',
+            helperText: shortName ? null : 'Count of $packageName',
+            helperMaxLines: 2,
+            border: const OutlineInputBorder(),
+            errorText: submitted && packagesCount <= 0
+                ? count.text.trim().isEmpty
+                      ? 'Enter the package count.'
+                      : 'Count must be greater than zero.'
+                : null,
+          ),
+          onChanged: (_) => set(() => error = null),
+          onTap: () => count.selection = TextSelection(
+            baseOffset: 0,
+            extentOffset: count.text.length,
+          ),
+        );
+        final costField = TextField(
+          inputFormatters: [GuidedInput.money],
+          controller: cost,
+          enabled: !submitting,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: InputDecoration(
+            labelText: tabletRestock
+                ? 'Cost per $packageName'
+                : shortName
+                ? 'Purchase cost per $packageName'
+                : 'Purchase cost per package',
+            prefixText: '₱ ',
+            border: const OutlineInputBorder(),
+            errorText: submitted && costCentavos == null
+                ? cost.text.trim().isEmpty
+                      ? 'Enter the purchase cost.'
+                      : 'Use pesos with up to two decimal places.'
+                : null,
+            helperText: tabletRestock && previousCosts[selected.id] != null
+                ? 'Previous cost: ${standardMoney(previousCosts[selected.id]!)}'
+                : tabletRestock &&
+                      selected.isDefault &&
+                      planned[selected.id] == null &&
+                      product.purchasePriceCentavos > 0
+                ? 'Estimated from stock cost. Enter the actual cost paid.'
+                : planned[selected.id] != null
+                ? 'Suggested cost. Enter the actual amount paid per package.'
+                : previousCosts[selected.id] == null
+                ? 'No previous purchase cost recorded for this package.'
+                : 'Previous cost: ${standardMoney(previousCosts[selected.id]!)} per ${selected.name}',
+            helperMaxLines: 2,
+            suffixIcon: previousCosts[selected.id] == null
+                ? null
+                : IconButton(
+                    tooltip: 'Use previous cost',
+                    icon: const Icon(Icons.history),
+                    onPressed: () {
+                      cost.text = (previousCosts[selected.id]! / 100)
+                          .toStringAsFixed(2);
+                      set(() => error = null);
+                    },
+                  ),
+          ),
+          onChanged: (_) => set(() => error = null),
+        );
+        Widget metric(String label, int? value) => Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              value == null ? '—' : _friendly(value, product),
+              style: Theme.of(dialog).textTheme.titleMedium?.copyWith(
+                color: label == 'After stock in'
+                    ? Theme.of(dialog).colorScheme.primary
+                    : null,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            Text(label),
+          ],
+        );
         final content = AlertDialog(
+          scrollable: tabletRestock,
           title: tabletRestock
               ? Row(
                   children: [
-                    CircleAvatar(
-                      backgroundColor: Theme.of(dialog)
-                          .colorScheme
-                          .primaryContainer,
-                      foregroundColor: Theme.of(dialog)
-                          .colorScheme
-                          .onPrimaryContainer,
-                      child: const Icon(Icons.move_to_inbox_outlined),
+                    SizedBox.square(
+                      dimension: 52,
+                      child: ProductImage(
+                        path: product.photoPath,
+                        borderRadius: 8,
+                      ),
                     ),
                     const SizedBox(width: 12),
-                    Expanded(child: Text('Stock In')),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('Stock In'),
+                          Text(
+                            '${product.name} · $category',
+                            style: Theme.of(dialog).textTheme.bodyMedium,
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Close',
+                      onPressed: submitting
+                          ? null
+                          : () => Navigator.maybePop(dialog),
+                      icon: const Icon(Icons.close),
+                    ),
                   ],
                 )
               : Text('Stock In — ${product.name}'),
@@ -94,16 +217,6 @@ Future<bool> showPackageStockInDialog({
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (tabletRestock) ...[
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(product.name),
-                      subtitle: Text(
-                        'On hand: ${_friendly(product.currentQuantity, product)}',
-                      ),
-                    ),
-                    const Divider(height: 20),
-                  ],
                   DropdownButtonFormField<PurchasePackage>(
                     isExpanded: true,
                     initialValue: selected,
@@ -125,6 +238,13 @@ Future<bool> showPackageStockInDialog({
                         : (x) {
                             if (x != null) {
                               set(() {
+                                if (tabletRestock && selected.id != x.id) {
+                                  count.text = suggestedBaseQuantity < 1
+                                      ? '1'
+                                      : '${1 + (suggestedBaseQuantity - 1) ~/ x.baseQuantity}';
+                                  error = null;
+                                  submitted = false;
+                                }
                                 selected = x;
                                 cost.text = initialCost(x);
                               });
@@ -132,69 +252,22 @@ Future<bool> showPackageStockInDialog({
                           },
                   ),
                   const SizedBox(height: 14),
-                  TextField(
-                    controller: count,
-                    enabled: !submitting,
-                    inputFormatters: [GuidedInput.whole],
-                    keyboardType: TextInputType.number,
-                    decoration: InputDecoration(
-                      labelText: shortName
-                          ? 'Number of ${_pluralPackage(packageName)}'
-                          : 'Packages received',
-                      helperText: shortName ? null : 'Count of $packageName',
-                      helperMaxLines: 2,
-                      border: const OutlineInputBorder(),
-                      errorText: submitted && packagesCount <= 0
-                          ? count.text.trim().isEmpty
-                                ? 'Enter the package count.'
-                                : 'Count must be greater than zero.'
-                          : null,
-                    ),
-                    onChanged: (_) => set(() => error = null),
-                    onTap: () => count.selection = TextSelection(
-                      baseOffset: 0,
-                      extentOffset: count.text.length,
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  TextField(
-                    inputFormatters: [GuidedInput.money],
-                    controller: cost,
-                    enabled: !submitting,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    decoration: InputDecoration(
-                      labelText: shortName
-                          ? 'Purchase cost per $packageName'
-                          : 'Purchase cost per package',
-                      prefixText: '₱ ',
-                      border: const OutlineInputBorder(),
-                      errorText: submitted && costCentavos == null
-                          ? cost.text.trim().isEmpty
-                                ? 'Enter the purchase cost.'
-                                : 'Use pesos with up to two decimal places.'
-                          : null,
-                      helperText: planned[selected.id] != null
-                          ? 'Suggested cost. Enter the actual amount paid per package.'
-                          : previousCosts[selected.id] == null
-                          ? 'No previous purchase cost recorded for this package.'
-                          : 'Previous cost: ${standardMoney(previousCosts[selected.id]!)} per ${selected.name}',
-                      helperMaxLines: 2,
-                      suffixIcon: previousCosts[selected.id] == null
-                          ? null
-                          : IconButton(
-                              tooltip: 'Use previous cost',
-                              icon: const Icon(Icons.history),
-                              onPressed: () {
-                                cost.text = (previousCosts[selected.id]! / 100)
-                                    .toStringAsFixed(2);
-                                set(() => error = null);
-                              },
-                            ),
-                    ),
-                    onChanged: (_) => set(() => error = null),
-                  ),
+                  if (tabletRestock &&
+                      MediaQuery.textScalerOf(dialog).scale(14) <= 16 &&
+                      MediaQuery.sizeOf(dialog).width >= 620)
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: quantityField),
+                        const SizedBox(width: 16),
+                        Expanded(child: costField),
+                      ],
+                    )
+                  else ...[
+                    quantityField,
+                    const SizedBox(height: 14),
+                    costField,
+                  ],
                   const SizedBox(height: 14),
                   TextField(
                     controller: notes,
@@ -205,38 +278,58 @@ Future<bool> showPackageStockInDialog({
                     ),
                   ),
                   const SizedBox(height: 16),
-                  if (tabletRestock)
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: Theme.of(dialog).colorScheme.surfaceContainer,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Stock after receiving',
-                            style: Theme.of(dialog).textTheme.labelLarge,
-                          ),
-                          Text(
-                            packagesCount > 0
-                                ? _friendly(
-                                    product.currentQuantity + total,
-                                    product,
-                                  )
-                                : '—',
-                            style: Theme.of(dialog).textTheme.titleLarge,
-                          ),
-                          if (packagesCount > 0)
+                  if (tabletRestock) ...[
+                    Card(
+                      margin: EdgeInsets.zero,
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
                             Text(
-                              '$packagesCount × ${selected.name} • ${_friendly(total, product)} added',
+                              'Stock preview',
+                              style: Theme.of(dialog).textTheme.titleMedium,
                             ),
-                        ],
+                            const SizedBox(height: 12),
+                            Wrap(
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              runSpacing: 10,
+                              children: [
+                                metric('Current', product.currentQuantity),
+                                const Icon(Icons.add),
+                                metric(
+                                  'Receiving',
+                                  packagesCount > 0 ? total : null,
+                                ),
+                                const Icon(Icons.arrow_forward),
+                                metric(
+                                  'After stock in',
+                                  packagesCount > 0
+                                      ? product.currentQuantity + total
+                                      : null,
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
-                    )
-                  else
+                    ),
+                    const Divider(height: 26),
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        const Text('Total purchase cost'),
+                        Text(
+                          costCentavos == null || packagesCount <= 0
+                              ? '—'
+                              : standardMoney(packagesCount * costCentavos),
+                          style: Theme.of(dialog).textTheme.titleLarge,
+                        ),
+                      ],
+                    ),
+                  ] else
                     Align(
                       alignment: Alignment.centerLeft,
                       child: Text(
@@ -320,7 +413,7 @@ Future<bool> showPackageStockInDialog({
                         }
                       }
                     },
-              child: const Text('Stock In'),
+              child: Text(tabletRestock ? 'Confirm Stock In' : 'Stock In'),
             ),
           ],
         );

@@ -638,6 +638,7 @@ class SqliteProductRepository implements ProductRepository {
   /// Editing product details must never replace unit IDs or reprice stock.
   Future<Product> updateDetails(
     Product original, {
+    ProductUnitConfiguration? packaging,
     required String name,
     required int categoryId,
     required String photoPath,
@@ -667,13 +668,51 @@ class SqliteProductRepository implements ProductRepository {
           await _requireActiveCategory(tx, categoryId);
         }
         final now = DateTime.now().toUtc().toIso8601String();
-        final changes = {
+        final changes = <String, Object?>{
           'name': normalized,
           'photo_path': photoPath,
           'category_id': categoryId,
           'minimum_stock_level': minimum,
           'updated_at': now,
         };
+        if (packaging != null) {
+          _validateUnits(packaging, allowPending: true);
+          if (packaging.baseUnit.code != row['base_unit_code']) {
+            throw const InvalidProductException('The stock unit is locked.');
+          }
+          final sheet = await PriceSheet.load(tx, original.id);
+          final prices = {for (final o in sheet.options) o.id: o.priceCentavos};
+          for (final option in packaging.sellingOptions) {
+            final price = option.sourceId == null
+                ? 0
+                : prices.remove(option.sourceId);
+            if (price != option.priceCentavos ||
+                (option.isDefault && price == 0)) {
+              throw const InvalidProductException(
+                'Only Inventory can set selling prices. Choose a priced default.',
+              );
+            }
+          }
+          final size = packaging.purchasePackages
+              .singleWhere((p) => p.isDefault)
+              .baseQuantity;
+          // Products store average cost per default package, in whole centavos.
+          final scaled =
+              BigInt.from(row['purchase_price_centavos'] as int) *
+              BigInt.from(size);
+          final divisor = BigInt.from(sheet.size);
+          if (scaled % divisor != BigInt.zero ||
+              !(scaled ~/ divisor).isValidInt) {
+            throw const InvalidProductException(
+              'This default size would change unit cost. Keep the original default and add another package.',
+            );
+          }
+          changes['purchase_price_centavos'] = (scaled ~/ divisor).toInt();
+          changes['selling_price_centavos'] = packaging.sellingOptions
+              .singleWhere((o) => o.isDefault)
+              .priceCentavos;
+          await _replaceUnits(tx, original.id, packaging, now);
+        }
         await tx.update(
           'products',
           changes,
@@ -682,7 +721,9 @@ class SqliteProductRepository implements ProductRepository {
         );
         await tx.insert('activity_logs', {
           'event_type': 'PRODUCT_EDITED',
-          'description': 'Product details edited — $normalized',
+          'description': packaging == null
+              ? 'Product details edited — $normalized'
+              : 'Product details and packaging edited — $normalized',
           'actor_role': actorRole,
           'related_entity_type': 'PRODUCT',
           'related_entity_id': original.id,
@@ -730,6 +771,7 @@ class SqliteProductRepository implements ProductRepository {
       sellingOptions: sales
           .map(
             (x) => SellingOptionDraft(
+              sourceId: x['id'] as int,
               name: x['name']! as String,
               baseQuantity: x['base_quantity']! as int,
               priceCentavos: x['price_centavos']! as int,
@@ -740,7 +782,10 @@ class SqliteProductRepository implements ProductRepository {
     );
   }
 
-  void _validateUnits(ProductUnitConfiguration units) {
+  void _validateUnits(
+    ProductUnitConfiguration units, {
+    bool allowPending = false,
+  }) {
     if (units.purchasePackages.isEmpty ||
         units.sellingOptions.isEmpty ||
         units.purchasePackages.where((x) => x.isDefault).length != 1 ||
@@ -752,7 +797,7 @@ class SqliteProductRepository implements ProductRepository {
           (x) =>
               x.name.trim().isEmpty ||
               x.baseQuantity <= 0 ||
-              x.priceCentavos <= 0,
+              x.priceCentavos < (allowPending ? 0 : 1),
         )) {
       throw const InvalidProductException(
         'Enter valid units and select one default package and selling option.',

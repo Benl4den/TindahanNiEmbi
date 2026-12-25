@@ -54,6 +54,8 @@ void main() {
 
     await tester.pumpWidget(shell(AppTheme.light));
     await _flush(tester);
+    await tester.tap(find.byTooltip('Expand navigation'));
+    await tester.pumpAndSettle();
     expect(find.byType(NavigationBar), findsNothing);
     expect(find.byKey(const ValueKey('sidebar-store-card')), findsOneWidget);
     final storeName = tester.widget<Text>(

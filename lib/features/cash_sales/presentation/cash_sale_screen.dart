@@ -1,4 +1,6 @@
 import 'daily_sales_screen.dart';
+import 'quick_item_dialog.dart';
+import '../../../core/theme/phone_theme.dart';
 
 import 'package:tindahan_ni_embi/widgets/input_guidance.dart';
 
@@ -258,14 +260,22 @@ class _State extends State<CashSaleScreen> {
       c = ProductSelectionController(products);
       c.restore(
         lines
-            .where((line) => active.any((p) => p.id == line.product.id))
+            .where(
+              (line) =>
+                  line.product is QuickItem ||
+                  active.any((p) => p.id == line.product.id),
+            )
             .map(
-              (line) => SaleCartLine(
-                product: active.firstWhere((p) => p.id == line.product.id),
-                option: line.option,
-                quantityValue: line.quantityValue,
-                quantityScale: line.quantityScale,
-              ),
+              (line) => line.product is QuickItem
+                  ? line
+                  : SaleCartLine(
+                      product: active.firstWhere(
+                        (p) => p.id == line.product.id,
+                      ),
+                      option: line.option,
+                      quantityValue: line.quantityValue,
+                      quantityScale: line.quantityScale,
+                    ),
             ),
       );
       options = const {};
@@ -282,6 +292,10 @@ class _State extends State<CashSaleScreen> {
     if (mounted && revision == _optionsRevision) {
       final refreshed = <SaleCartLine>[];
       for (final line in c.lines) {
+        if (line.product is QuickItem) {
+          refreshed.add(line);
+          continue;
+        }
         final product = products
             .where((p) => p.id == line.product.id)
             .firstOrNull;
@@ -371,142 +385,7 @@ class _State extends State<CashSaleScreen> {
       _changeCart(() => c.add(product, usable.single));
       return;
     }
-    if (_compactCatalog) {
-      final result = await _phoneOptionSheet(product, usable);
-      if (result != null && mounted) {
-        _changeCart(
-          () => c.add(
-            product,
-            result.option,
-            quantityValue: result.value,
-            quantityScale: result.scale,
-          ),
-        );
-      }
-      return;
-    }
-    var selected = usable.where((x) => x.isDefault).firstOrNull ?? usable.first;
-    final quantity = TextEditingController(text: '1');
-    String? error;
-    final result = await showDialog<({SellingOption option, int value, int scale})>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (_, setDialogState) => AlertDialog(
-          title: Text(product.name),
-          content: SizedBox(
-            width: 430,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                DropdownButtonFormField<SellingOption>(
-                  isExpanded: true,
-                  initialValue: selected,
-                  decoration: const InputDecoration(
-                    labelText: 'How do you sell this product?',
-                  ),
-                  items: usable
-                      .map(
-                        (x) => DropdownMenuItem(
-                          value: x,
-                          child: Text('${x.name} — ${money(x.priceCentavos)}'),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: (x) {
-                    if (x != null) {
-                      setDialogState(() {
-                        selected = x;
-                        error = null;
-                      });
-                    }
-                  },
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  inputFormatters: [
-                    (product.baseUnitCode == 'GRAM' ||
-                                product.baseUnitCode == 'MILLILITER') &&
-                            selected.baseQuantity >= 1000
-                        ? GuidedInput.measured
-                        : GuidedInput.whole,
-                  ],
-                  controller: quantity,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  decoration: InputDecoration(
-                    labelText:
-                        (product.baseUnitCode == 'GRAM' ||
-                                product.baseUnitCode == 'MILLILITER') &&
-                            selected.baseQuantity >= 1000
-                        ? (product.baseUnitCode == 'GRAM'
-                              ? 'Quantity in kg'
-                              : 'Quantity in liters')
-                        : 'Quantity',
-                    errorText: error,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  '1 ${selected.name} uses ${selected.baseQuantity} ${product.baseUnitLabel}',
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () {
-                try {
-                  final parsed = parseSaleQuantity(
-                    quantity.text,
-                    measured:
-                        (product.baseUnitCode == 'GRAM' ||
-                            product.baseUnitCode == 'MILLILITER') &&
-                        selected.baseQuantity >= 1000,
-                  );
-                  if (parsed.value * selected.baseQuantity % parsed.scale !=
-                      0) {
-                    throw const FormatException(
-                      'Quantity cannot be converted exactly.',
-                    );
-                  }
-                  final reserved = c.lines
-                      .where((line) => line.product.id == product.id)
-                      .fold<int>(0, (total, line) => total + line.baseQuantity);
-                  final available = product.currentQuantity - reserved;
-                  if (parsed.value * selected.baseQuantity ~/ parsed.scale >
-                      available) {
-                    guideStock(
-                      dialogContext,
-                      quantity,
-                      available,
-                      selected.baseQuantity,
-                      selected.name,
-                      (product.baseUnitCode == 'GRAM' ||
-                              product.baseUnitCode == 'MILLILITER') &&
-                          selected.baseQuantity >= 1000,
-                    );
-                    return;
-                  }
-                  Navigator.pop(dialogContext, (
-                    option: selected,
-                    value: parsed.value,
-                    scale: parsed.scale,
-                  ));
-                } on FormatException catch (e) {
-                  setDialogState(() => error = e.message);
-                }
-              },
-              child: const Text('Add to Sale'),
-            ),
-          ],
-        ),
-      ),
-    );
+    final result = await _chooseOption(product, usable);
     if (result != null && mounted) {
       try {
         _changeCart(
@@ -525,305 +404,327 @@ class _State extends State<CashSaleScreen> {
     }
   }
 
-  Future<({SellingOption option, int value, int scale})?> _phoneOptionSheet(
+  Future<({SellingOption option, int value, int scale})?> _chooseOption(
     Product product,
     List<SellingOption> usable,
   ) async {
     var selected = usable.where((x) => x.isDefault).firstOrNull ?? usable.first;
     final quantity = TextEditingController(text: '1');
     String? error;
-    final result =
-        await showModalBottomSheet<
-          ({SellingOption option, int value, int scale})
-        >(
-          context: context,
-          isScrollControlled: true,
-          useSafeArea: true,
-          showDragHandle: true,
-          builder: (sheetContext) => StatefulBuilder(
-            builder: (_, setSheetState) {
-              final measured =
-                  (product.baseUnitCode == 'GRAM' ||
-                      product.baseUnitCode == 'MILLILITER') &&
-                  selected.baseQuantity == 1000;
-              ({int value, int scale})? parsed;
-              try {
-                parsed = parseSaleQuantity(quantity.text, measured: measured);
-              } on FormatException {
-                // Keep the preview blank until a valid quantity is entered.
-              }
-              final total = parsed == null
-                  ? 0
-                  : (selected.priceCentavos * parsed.value +
-                            parsed.scale ~/ 2) ~/
-                        parsed.scale;
-              void adjust(int direction) {
-                final current = double.tryParse(quantity.text) ?? 0;
-                final next = current + (measured ? .25 : 1) * direction;
-                quantity.text = next <= 0
-                    ? (measured ? '0.25' : '1')
-                    : measured
-                    ? next
-                          .toStringAsFixed(3)
-                          .replaceFirst(RegExp(r'0+$'), '')
-                          .replaceFirst(RegExp(r'\.$'), '')
-                    : next.toInt().toString();
-                setSheetState(() => error = null);
-              }
+    final tablet = !_compactCatalog;
+    final reservedStock = c.lines
+        .where((line) => line.product.id == product.id)
+        .fold<int>(0, (sum, line) => sum + line.baseQuantity);
+    Widget content(BuildContext sheetContext) => StatefulBuilder(
+      builder: (_, setSheetState) {
+        final measured =
+            (product.baseUnitCode == 'GRAM' ||
+                product.baseUnitCode == 'MILLILITER') &&
+            (tablet
+                ? selected.baseQuantity >= 1000
+                : selected.baseQuantity == 1000);
+        ({int value, int scale})? parsed;
+        try {
+          parsed = parseSaleQuantity(quantity.text, measured: measured);
+        } on FormatException {
+          // Keep the preview blank until a valid quantity is entered.
+        }
+        final total = parsed == null
+            ? 0
+            : (selected.priceCentavos * parsed.value + parsed.scale ~/ 2) ~/
+                  parsed.scale;
+        void adjust(int direction) {
+          final current = double.tryParse(quantity.text) ?? 0;
+          final next = current + (measured ? .25 : 1) * direction;
+          quantity.text = next <= 0
+              ? (measured ? '0.25' : '1')
+              : measured
+              ? next
+                    .toStringAsFixed(3)
+                    .replaceFirst(RegExp(r'0+$'), '')
+                    .replaceFirst(RegExp(r'\.$'), '')
+              : next.toInt().toString();
+          setSheetState(() => error = null);
+        }
 
-              return Padding(
-                padding: EdgeInsets.only(
-                  bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
-                ),
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxHeight:
-                        (MediaQuery.sizeOf(sheetContext).height -
+        return Padding(
+          padding: EdgeInsets.only(
+            bottom: tablet ? 0 : MediaQuery.viewInsetsOf(sheetContext).bottom,
+          ),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: tablet
+                  ? double.infinity
+                  : (MediaQuery.sizeOf(sheetContext).height -
                             MediaQuery.viewInsetsOf(sheetContext).bottom) *
                         .85,
-                  ),
-                  child: Center(
-                    heightFactor: 1,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 520),
-                      child: SingleChildScrollView(
-                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Row(
+            ),
+            child: Center(
+              heightFactor: 1,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 520),
+                child: SingleChildScrollView(
+                  padding: tablet
+                      ? const EdgeInsets.all(24)
+                      : const EdgeInsets.fromLTRB(16, 8, 16, 20),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          SizedBox(
+                            width: 58,
+                            height: 58,
+                            child: ProductImage(path: product.photoPath),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                SizedBox(
-                                  width: 58,
-                                  height: 58,
-                                  child: ProductImage(path: product.photoPath),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        product.name,
-                                        style: Theme.of(sheetContext)
-                                            .textTheme
-                                            .titleLarge,
-                                      ),
-                                      const Text('Select selling option'),
-                                    ],
-                                  ),
-                                ),
-                                IconButton(
-                                  tooltip: 'Close',
-                                  onPressed: () => Navigator.pop(sheetContext),
-                                  icon: const Icon(Icons.close),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 16),
-                            Text(
-                              'Selling Option',
-                              style: Theme.of(sheetContext)
-                                  .textTheme
-                                  .titleSmall,
-                            ),
-                            const SizedBox(height: 6),
-                            for (final option in usable)
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 7),
-                                child: Material(
-                                  color: selected.id == option.id
-                                      ? Theme.of(sheetContext)
-                                            .colorScheme
-                                            .primaryContainer
-                                      : Theme.of(sheetContext)
-                                            .colorScheme
-                                            .surfaceContainerLow,
-                                  borderRadius: BorderRadius.circular(12),
-                                  child: InkWell(
-                                    borderRadius: BorderRadius.circular(12),
-                                    onTap: () => setSheetState(() {
-                                      selected = option;
-                                      quantity.text = '1';
-                                      error = null;
-                                    }),
-                                    child: Padding(
-                                      padding: const EdgeInsets.all(12),
-                                      child: Row(
-                                        children: [
-                                          Icon(
-                                            selected.id == option.id
-                                                ? Icons.radio_button_checked
-                                                : Icons.radio_button_unchecked,
-                                          ),
-                                          const SizedBox(width: 10),
-                                          Expanded(child: Text(option.name)),
-                                          Text(
-                                            money(option.priceCentavos),
-                                            style: const TextStyle(
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            const SizedBox(height: 10),
-                            Text(
-                              measured ? 'Quantity (kg)' : 'Quantity',
-                              style: Theme.of(sheetContext)
-                                  .textTheme
-                                  .titleSmall,
-                            ),
-                            const SizedBox(height: 8),
-                            Row(
-                              children: [
-                                IconButton.filledTonal(
-                                  onPressed: () => adjust(-1),
-                                  icon: const Icon(Icons.remove),
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: TextField(
-                                    inputFormatters: [
-                                      measured
-                                          ? GuidedInput.measured
-                                          : GuidedInput.whole,
-                                    ],
-                                    controller: quantity,
-                                    textAlign: TextAlign.center,
-                                    keyboardType:
-                                        TextInputType.numberWithOptions(
-                                          decimal: measured,
-                                        ),
-                                    onChanged: (_) =>
-                                        setSheetState(() => error = null),
-                                    decoration: InputDecoration(
-                                      errorText: error,
-                                      border: const OutlineInputBorder(),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                IconButton.filled(
-                                  onPressed: () => adjust(1),
-                                  icon: const Icon(Icons.add),
-                                ),
-                              ],
-                            ),
-                            if (measured) ...[
-                              const SizedBox(height: 8),
-                              Wrap(
-                                spacing: 6,
-                                children: [
-                                  for (final amount in const [
-                                    '0.25',
-                                    '0.5',
-                                    '1',
-                                    '2',
-                                    '5',
-                                  ])
-                                    ActionChip(
-                                      label: Text(amount),
-                                      onPressed: () => setSheetState(() {
-                                        quantity.text = amount;
-                                        error = null;
-                                      }),
-                                    ),
-                                ],
-                              ),
-                            ],
-                            const SizedBox(height: 8),
-                            Text('Available stock: ${_stockText(product)}'),
-                            const Divider(height: 24),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                const Text(
-                                  'Total',
-                                  style: TextStyle(
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
                                 Text(
-                                  money(total),
-                                  style: const TextStyle(
-                                    fontSize: 22,
-                                    fontWeight: FontWeight.w700,
-                                  ),
+                                  product.name,
+                                  style: Theme.of(sheetContext)
+                                      .textTheme
+                                      .titleLarge,
                                 ),
+                                const Text('Select selling option'),
                               ],
                             ),
-                            const SizedBox(height: 12),
-                            FilledButton(
-                              onPressed: () {
-                                try {
-                                  final chosen = parseSaleQuantity(
-                                    quantity.text,
-                                    measured: measured,
-                                  );
-                                  if (chosen.value *
-                                          selected.baseQuantity %
-                                          chosen.scale !=
-                                      0) {
-                                    throw const FormatException(
-                                      'Quantity cannot be converted exactly.',
-                                    );
-                                  }
-                                  final reserved = c.lines
-                                      .where(
-                                        (line) => line.product.id == product.id,
-                                      )
-                                      .fold<int>(
-                                        0,
-                                        (sum, line) => sum + line.baseQuantity,
-                                      );
-                                  if (reserved +
-                                          chosen.value *
-                                              selected.baseQuantity ~/
-                                              chosen.scale >
-                                      product.currentQuantity) {
-                                    guideStock(
-                                      sheetContext,
-                                      quantity,
-                                      product.currentQuantity - reserved,
-                                      selected.baseQuantity,
-                                      selected.name,
-                                      measured,
-                                    ).then((_) {
-                                      if (sheetContext.mounted)
-                                        setSheetState(() => error = null);
-                                    });
-                                    return;
-                                  }
-                                  Navigator.pop(sheetContext, (
-                                    option: selected,
-                                    value: chosen.value,
-                                    scale: chosen.scale,
-                                  ));
-                                } on FormatException catch (e) {
-                                  setSheetState(() => error = e.message);
-                                }
-                              },
-                              child: const Text('Add to Sale'),
+                          ),
+                          IconButton(
+                            tooltip: 'Close',
+                            onPressed: () => Navigator.pop(sheetContext),
+                            icon: const Icon(Icons.close),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        'Selling Option',
+                        style: Theme.of(sheetContext).textTheme.titleSmall,
+                      ),
+                      const SizedBox(height: 6),
+                      for (final option in usable)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 7),
+                          child: Material(
+                            color: selected.id == option.id
+                                ? Theme.of(sheetContext)
+                                      .colorScheme
+                                      .primaryContainer
+                                : Theme.of(sheetContext)
+                                      .colorScheme
+                                      .surfaceContainerLow,
+                            borderRadius: BorderRadius.circular(12),
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(12),
+                              onTap: () => setSheetState(() {
+                                selected = option;
+                                quantity.text = '1';
+                                error = null;
+                              }),
+                              child: Padding(
+                                padding: const EdgeInsets.all(12),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      selected.id == option.id
+                                          ? Icons.radio_button_checked
+                                          : Icons.radio_button_unchecked,
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(child: Text(option.name)),
+                                    Text(
+                                      money(option.priceCentavos),
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
                             ),
+                          ),
+                        ),
+                      const SizedBox(height: 10),
+                      Text(
+                        !measured
+                            ? 'Quantity'
+                            : !tablet || selected.baseQuantity == 1000
+                            ? (tablet && product.baseUnitCode == 'MILLILITER'
+                                  ? 'Quantity (L)'
+                                  : 'Quantity (kg)')
+                            : 'Quantity (${selected.name})',
+                        style: Theme.of(sheetContext).textTheme.titleSmall,
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          IconButton.filledTonal(
+                            onPressed: () => adjust(-1),
+                            icon: const Icon(Icons.remove),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: TextField(
+                              inputFormatters: [
+                                measured
+                                    ? GuidedInput.measured
+                                    : GuidedInput.whole,
+                              ],
+                              controller: quantity,
+                              textAlign: TextAlign.center,
+                              keyboardType: TextInputType.numberWithOptions(
+                                decimal: measured,
+                              ),
+                              onChanged: (_) =>
+                                  setSheetState(() => error = null),
+                              decoration: InputDecoration(
+                                errorText: error,
+                                border: const OutlineInputBorder(),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          IconButton.filled(
+                            onPressed: () => adjust(1),
+                            icon: const Icon(Icons.add),
+                          ),
+                        ],
+                      ),
+                      if (measured) ...[
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 6,
+                          children: [
+                            for (final amount in const [
+                              '0.25',
+                              '0.5',
+                              '1',
+                              '2',
+                              '5',
+                            ])
+                              ActionChip(
+                                label: Text(amount),
+                                onPressed: () => setSheetState(() {
+                                  quantity.text = amount;
+                                  error = null;
+                                }),
+                              ),
                           ],
                         ),
+                      ],
+                      const SizedBox(height: 8),
+                      if (tablet)
+                        Text(
+                          '1 ${selected.name} uses ${selected.baseQuantity} ${product.baseUnitLabel}',
+                        ),
+                      Text(
+                        'Available stock: ${_stockText(product, reserved: tablet ? reservedStock : 0)}',
                       ),
-                    ),
+                      const Divider(height: 24),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'Total',
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          Text(
+                            money(total),
+                            style: const TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      FilledButton(
+                        onPressed: () {
+                          try {
+                            final chosen = parseSaleQuantity(
+                              quantity.text,
+                              measured: measured,
+                            );
+                            if (chosen.value *
+                                    selected.baseQuantity %
+                                    chosen.scale !=
+                                0) {
+                              throw const FormatException(
+                                'Quantity cannot be converted exactly.',
+                              );
+                            }
+                            final reserved = c.lines
+                                .where((line) => line.product.id == product.id)
+                                .fold<int>(
+                                  0,
+                                  (sum, line) => sum + line.baseQuantity,
+                                );
+                            if (reserved +
+                                    chosen.value *
+                                        selected.baseQuantity ~/
+                                        chosen.scale >
+                                product.currentQuantity) {
+                              guideStock(
+                                sheetContext,
+                                quantity,
+                                product.currentQuantity - reserved,
+                                selected.baseQuantity,
+                                selected.name,
+                                measured,
+                              ).then((_) {
+                                if (sheetContext.mounted) {
+                                  setSheetState(() => error = null);
+                                }
+                              });
+                              return;
+                            }
+                            Navigator.pop(sheetContext, (
+                              option: selected,
+                              value: chosen.value,
+                              scale: chosen.scale,
+                            ));
+                          } on FormatException catch (e) {
+                            setSheetState(() => error = e.message);
+                          }
+                        },
+                        child: const Text('Add to Sale'),
+                      ),
+                    ],
                   ),
                 ),
-              );
-            },
+              ),
+            ),
           ),
         );
-    quantity.dispose();
-    return result;
+      },
+    );
+    if (!tablet) {
+      final result =
+          await showModalBottomSheet<
+            ({SellingOption option, int value, int scale})
+          >(
+            context: context,
+            isScrollControlled: true,
+            useSafeArea: true,
+            showDragHandle: true,
+            builder: content,
+          );
+      quantity.dispose();
+      return result;
+    }
+    final route = DialogRoute<({SellingOption option, int value, int scale})>(
+      context: context,
+      builder: (ctx) => Dialog(child: content(ctx)),
+    );
+    route.completed.then((_) => quantity.dispose());
+    return Navigator.of(context, rootNavigator: true).push(route);
   }
 
   Future<void> _loadSummary() async {
@@ -864,7 +765,7 @@ class _State extends State<CashSaleScreen> {
         (c.lines
                 .map(
                   (line) =>
-                      '${line.key}/${line.baseQuantity}/${line.lineTotalCentavos}',
+                      '${line.key}/${line.product.name}/${line.baseQuantity}/${line.lineTotalCentavos}',
                 )
                 .toList()
               ..sort())
@@ -2140,6 +2041,34 @@ class _State extends State<CashSaleScreen> {
                 )
               : Row(
                   children: [
+                    if (!PhoneTheme.isPhone(context)) ...[
+                      OutlinedButton.icon(
+                        onPressed: saving || _utangSubmitting
+                            ? null
+                            : () async {
+                                final line = await showDialog<SaleCartLine>(
+                                  context: context,
+                                  builder: (_) => QuickItemDialog(
+                                    cart: c,
+                                    owner:
+                                        widget.repository?.actorRole == 'OWNER',
+                                  ),
+                                );
+                                if (mounted && line != null) {
+                                  _changeCart(
+                                    () => c.add(
+                                      line.product,
+                                      line.option,
+                                      quantityValue: line.quantityValue,
+                                    ),
+                                  );
+                                }
+                              },
+                        icon: const Icon(Icons.add),
+                        label: const Text('Quick Item'),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
                     Expanded(child: search),
                     if (widget.embedded) ...[
                       const SizedBox(width: 8),
@@ -2730,15 +2659,15 @@ class _State extends State<CashSaleScreen> {
     );
   }
 
-  String _stockText(Product product) {
+  String _stockText(Product product, {int reserved = 0}) {
+    final available = product.currentQuantity - reserved;
     if (product.baseUnitCode == 'GRAM') {
-      return '${_friendlyDecimal(product.currentQuantity, 1000)} kg';
+      return '${_friendlyDecimal(available, 1000)} kg';
     }
-    if (product.baseUnitCode == 'MILLILITER' &&
-        product.currentQuantity >= 1000) {
-      return '${_friendlyDecimal(product.currentQuantity, 1000)} L';
+    if (product.baseUnitCode == 'MILLILITER' && available >= 1000) {
+      return '${_friendlyDecimal(available, 1000)} L';
     }
-    return '${standardNumber(product.currentQuantity)} ${product.baseUnitLabel}${product.currentQuantity == 1 ? '' : 's'}';
+    return '${standardNumber(available)} ${product.baseUnitLabel}${available == 1 ? '' : 's'}';
   }
 
   String _friendlyDecimal(int value, int scale) =>

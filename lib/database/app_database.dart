@@ -33,12 +33,13 @@ import 'migrations/migration_v25.dart';
 import 'migrations/migration_v26.dart';
 import 'migrations/migration_v27.dart';
 import 'migrations/migration_v28.dart';
+import 'migrations/migration_v29.dart';
 
 class AppDatabase {
   AppDatabase({this.factory, this.databasePath});
 
   static const databaseName = 'tindahan_ni_embi.db';
-  static const schemaVersion = 28;
+  static const schemaVersion = 29;
 
   final DatabaseFactory? factory;
   final String? databasePath;
@@ -74,6 +75,7 @@ class AppDatabase {
     MigrationV26(),
     MigrationV27(),
     MigrationV28(),
+    MigrationV29(),
   ];
 
   Future<Database> get database async => _database ??= await _open();

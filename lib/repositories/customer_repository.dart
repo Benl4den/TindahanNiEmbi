@@ -121,8 +121,8 @@ class SqliteCustomerRepository implements CustomerRepository {
       throw const InvalidCustomerException('Customer not found.');
     }
     final ledger = await _database.rawQuery(
-      '''SELECT l.*, CASE WHEN l.utang_transaction_id IS NULL THEN NULL ELSE (SELECT COUNT(*) FROM utang_transaction_items i WHERE i.utang_transaction_id=l.utang_transaction_id) END item_count,
-      (SELECT i.product_name_snapshot FROM utang_transaction_items i WHERE i.utang_transaction_id=l.utang_transaction_id ORDER BY i.id LIMIT 1) first_product_name,
+      '''SELECT l.*, CASE WHEN l.utang_transaction_id IS NULL THEN NULL ELSE (SELECT COUNT(*) FROM all_utang_transaction_items i WHERE i.utang_transaction_id=l.utang_transaction_id) END item_count,
+      (SELECT i.product_name_snapshot FROM all_utang_transaction_items i WHERE i.utang_transaction_id=l.utang_transaction_id ORDER BY i.id LIMIT 1) first_product_name,
       COALESCE(p.payment_method_display,p.payment_method) payment_method,
       COALESCE(p.payment_reference,p.gcash_reference) payment_reference,
       p.status payment_status,
@@ -135,7 +135,7 @@ class SqliteCustomerRepository implements CustomerRepository {
     );
     final productRows = await _database.rawQuery(
       '''SELECT i.*,u.occurred_at
-      FROM utang_transaction_items i JOIN utang_transactions u ON u.id=i.utang_transaction_id
+      FROM all_utang_transaction_items i JOIN utang_transactions u ON u.id=i.utang_transaction_id
       WHERE u.customer_id=? ORDER BY u.occurred_at DESC,i.id DESC''',
       [id],
     );
@@ -174,7 +174,7 @@ class SqliteCustomerRepository implements CustomerRepository {
     );
     if (header.isEmpty) throw StateError('UTANG transaction not found.');
     final items = await _database.query(
-      'utang_transaction_items',
+      'all_utang_transaction_items',
       where: 'utang_transaction_id=?',
       whereArgs: [id],
       orderBy: 'id',

@@ -53,6 +53,8 @@ class DataIntegrityService {
       'inventory_movements',
       'cash_sales',
       'cash_sale_items',
+      'quick_sale_items',
+      'quick_draft_items',
       'utang_transactions',
       'utang_transaction_items',
       'utang_payments',
@@ -114,7 +116,7 @@ class DataIntegrityService {
       );
     }
     final cash = await db.rawQuery(
-      '''SELECT s.id FROM cash_sales s WHERE s.total_centavos<>COALESCE((SELECT SUM(line_total_centavos) FROM cash_sale_items i WHERE i.cash_sale_id=s.id),0)''',
+      '''SELECT s.id FROM cash_sales s WHERE s.total_centavos<>COALESCE((SELECT SUM(line_total_centavos) FROM all_cash_sale_items i WHERE i.cash_sale_id=s.id),0)''',
     );
     if (cash.isNotEmpty) {
       transactions.add(
@@ -125,7 +127,7 @@ class DataIntegrityService {
       );
     }
     final utang = await db.rawQuery(
-      '''SELECT u.id FROM utang_transactions u WHERE COALESCE(u.is_existing_balance,0)=0 AND u.total_centavos<>COALESCE((SELECT SUM(line_total_centavos) FROM utang_transaction_items i WHERE i.utang_transaction_id=u.id),0)''',
+      '''SELECT u.id FROM utang_transactions u WHERE COALESCE(u.is_existing_balance,0)=0 AND u.total_centavos<>COALESCE((SELECT SUM(line_total_centavos) FROM all_utang_transaction_items i WHERE i.utang_transaction_id=u.id),0)''',
     );
     if (utang.isNotEmpty) {
       transactions.add(

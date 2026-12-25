@@ -38,6 +38,8 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 180));
       });
       await tester.pump(const Duration(milliseconds: 350));
+      await tester.tap(find.byTooltip('Expand navigation'));
+      await tester.pumpAndSettle();
       expect(find.text('GCash Services'), findsOneWidget);
       expect(find.text('Maya Services'), findsOneWidget);
       expect(find.text('PRO'), findsNothing);

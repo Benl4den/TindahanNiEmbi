@@ -20,6 +20,7 @@ import '../../../models/product_unit.dart';
 import '../../../repositories/product_repository.dart';
 import '../../../services/product_photo_service.dart';
 import 'smart_packaging_editor.dart';
+import 'tablet_packaging.dart';
 
 class ProductFormScreen extends StatefulWidget {
   const ProductFormScreen({
@@ -68,6 +69,28 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
   final Set<String> _newPhotoPaths = {};
   String? _initialUnitsFingerprint, _unitsFingerprint;
   bool _unitRefreshScheduled = false;
+  ProductUnitConfiguration? _editedPackaging;
+
+  Future<void> _editPackaging() async {
+    final product = widget.product!;
+    final repo = widget.repository as SqliteProductRepository;
+    try {
+      final initial =
+          _editedPackaging ?? await repo.unitConfiguration(product.id);
+      if (!mounted || _saving) return;
+      final result = await Navigator.push<ProductUnitConfiguration>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => TabletPackaging(product: product, initial: initial),
+        ),
+      );
+      if (mounted && result != null) setState(() => _editedPackaging = result);
+    } catch (_) {
+      if (mounted) {
+        _message('Could not open packaging. Reopen the product and try again.');
+      }
+    }
+  }
 
   @override
   void initState() {
@@ -249,6 +272,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
         final saved = repo is SqliteProductRepository
             ? await repo.updateDetails(
                 existing,
+                packaging: _editedPackaging,
                 name: _name.text,
                 categoryId: _categoryId!,
                 photoPath: _photoPath!,
@@ -312,7 +336,9 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     controllers: [_name, _purchase, _selling, _starting, _minimum],
     changeToken: (_categoryId, _photoPath),
     busy: _saving || _processingPhoto,
-    hasUnsavedChanges: _unitsFingerprint != _initialUnitsFingerprint,
+    hasUnsavedChanges:
+        _editedPackaging != null ||
+        _unitsFingerprint != _initialUnitsFingerprint,
     child: _buildContent(context),
   );
 
@@ -557,7 +583,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                               categoryName:
                                   widget.categories
                                       .where((x) => x.id == _categoryId)
-                                      .map((x) => x.name)
+                                      .map((x) => x.preset.template)
                                       .firstOrNull ??
                                   '',
                               sellingPriceCentavos: _money(_selling.text) ?? 0,
@@ -637,6 +663,23 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                             },
                           ),
                           if (widget.product != null) ...[
+                            if (TabletLayout.usesSidebar(context) &&
+                                widget.repository is SqliteProductRepository)
+                              Card(
+                                child: ListTile(
+                                  leading: const Icon(
+                                    Icons.inventory_2_outlined,
+                                  ),
+                                  title: const Text('Units & Packaging'),
+                                  subtitle: Text(
+                                    _editedPackaging == null
+                                        ? 'Purchase packages and selling options'
+                                        : 'Packaging changed · Save to apply',
+                                  ),
+                                  trailing: const Icon(Icons.chevron_right),
+                                  onTap: _saving ? null : _editPackaging,
+                                ),
+                              ),
                             const SizedBox(height: 10),
                             Text(
                               'Stock unit: ${widget.product!.baseUnitLabel}. Manage prices and stock in Inventory.',
@@ -729,14 +772,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
         : 'Starting number of ${defaultPackage.name} packages';
   }
 
-  bool get _usesSmartPackaging {
-    final name = widget.categories
-        .where((x) => x.id == _categoryId)
-        .map(
-          (x) => x.name.trim().toLowerCase().replaceAll(RegExp(r'[- ]+'), ' '),
-        )
-        .firstOrNull;
-    return const {'rice', 'cooking oil'}.contains(name) ||
-        ProductUnitPreset.isCigaretteCategory(name ?? '');
-  }
+  bool get _usesSmartPackaging => widget.categories.any(
+    (x) => x.id == _categoryId && x.preset.template.isNotEmpty,
+  );
 }

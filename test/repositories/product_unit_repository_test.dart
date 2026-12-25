@@ -6,6 +6,7 @@ import 'package:tindahan_ni_embi/models/product_unit.dart';
 import 'package:tindahan_ni_embi/repositories/category_repository.dart';
 import 'package:tindahan_ni_embi/repositories/product_repository.dart';
 import 'package:tindahan_ni_embi/repositories/product_unit_repository.dart';
+import 'package:tindahan_ni_embi/repositories/owner_prices.dart';
 
 void main() {
   sqfliteFfiInit();
@@ -33,6 +34,62 @@ void main() {
     )).id;
   });
   tearDown(() => app.close());
+
+  test(
+    'packaging preserves stock and unit cost and requires Inventory pricing',
+    () async {
+      final repo = SqliteProductRepository(db, actorRole: 'OWNER');
+      final units = ProductUnitRepository(db, actorRole: 'OWNER');
+      await units.receive(
+        productId: productId,
+        packageId: (await units.purchasePackages(productId)).single.id,
+        packageCount: 10,
+        packageCostCentavos: 300,
+      );
+      final product = (await repo.searchActive()).single;
+      final before = await repo.unitConfiguration(productId);
+      final config = ProductUnitConfiguration(
+        baseUnit: before.baseUnit,
+        purchasePackages: const [
+          PurchasePackageDraft(name: 'Case', baseQuantity: 12, isDefault: true),
+        ],
+        sellingOptions: [
+          ...before.sellingOptions,
+          const SellingOptionDraft(
+            name: 'Pair',
+            baseQuantity: 2,
+            priceCentavos: 0,
+          ),
+        ],
+      );
+      Future<Product> save() => repo.updateDetails(
+        product,
+        name: product.name,
+        categoryId: product.categoryId,
+        photoPath: product.photoPath,
+        minimum: 2,
+        packaging: config,
+      );
+      final saved = await save();
+      expect(saved.currentQuantity, 10);
+      expect(saved.purchasePriceCentavos, product.purchasePriceCentavos * 12);
+      expect(await db.query('inventory_movements'), hasLength(1));
+      await expectLater(save(), throwsA(isA<InvalidProductException>()));
+      expect(await units.sellingOptions(productId), hasLength(1));
+      expect(
+        (await units.catalogOptions([productId]))[productId],
+        hasLength(1),
+      );
+      final prices = OwnerPrices(db, 'OWNER');
+      final sheet = await prices.read(productId);
+      expect(sheet.options.last.priceCentavos, 0);
+      await prices.save(sheet, sheet.cost, [
+        product.sellingPriceCentavos,
+        3500,
+      ], 'Price pair');
+      expect(await units.sellingOptions(productId), hasLength(2));
+    },
+  );
 
   test('configures gallon and fixed Lapad portions', () async {
     final units = ProductUnitRepository(db, actorRole: 'OWNER');

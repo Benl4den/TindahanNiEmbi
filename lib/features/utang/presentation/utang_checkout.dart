@@ -226,9 +226,10 @@ class _ReviewState extends State<UtangCheckoutReview> {
     (n, x) =>
         n +
         x.lineTotalCentavos(
-          widget.products
-              .firstWhere((p) => p.id == x.productId)
-              .sellingPriceCentavos,
+          x.unitPriceCentavos ??
+              widget.products
+                  .firstWhere((p) => p.id == x.productId)
+                  .sellingPriceCentavos,
         ),
   );
   Future<void> confirm() async {
@@ -280,17 +281,18 @@ class _ReviewState extends State<UtangCheckoutReview> {
             SizedBox(height: phone ? 10 : 20),
             Text('Products', style: Theme.of(context).textTheme.titleLarge),
             ...widget.items.map((x) {
-              final p = widget.products.firstWhere((p) => p.id == x.productId);
+              final p = x.isQuick
+                  ? null
+                  : widget.products.firstWhere((p) => p.id == x.productId);
+              final price = x.unitPriceCentavos ?? p!.sellingPriceCentavos;
               return ListTile(
                 dense: phone ? true : null,
                 contentPadding: phone ? EdgeInsets.zero : null,
-                title: Text(p.name),
+                title: Text(p?.name ?? '${x.quickName} (Quick Item)'),
                 subtitle: Text(
-                  '${_quantity(x)} ${x.sellingOptionName ?? 'Piece'} × ${standardMoney(x.unitPriceCentavos ?? p.sellingPriceCentavos)}',
+                  '${_quantity(x)} ${x.sellingOptionName ?? 'Piece'} × ${standardMoney(price)}',
                 ),
-                trailing: Text(
-                  standardMoney(x.lineTotalCentavos(p.sellingPriceCentavos)),
-                ),
+                trailing: Text(standardMoney(x.lineTotalCentavos(price))),
               );
             }),
             const Divider(),

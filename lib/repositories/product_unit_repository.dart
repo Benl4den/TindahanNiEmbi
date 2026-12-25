@@ -26,7 +26,7 @@ class ProductUnitRepository {
   Future<List<SellingOption>> sellingOptions(int productId) async =>
       (await db.query(
         'product_selling_options',
-        where: 'product_id=? AND is_archived=0',
+        where: 'product_id=? AND is_archived=0 AND price_centavos>0',
         whereArgs: [productId],
         orderBy: 'is_default DESC,name COLLATE NOCASE',
       )).map(SellingOption.fromMap).toList(growable: false);
@@ -49,7 +49,7 @@ class ProductUnitRepository {
           'is_default',
         ],
         where:
-            'is_archived=0 AND product_id IN (${List.filled(chunk.length, "?").join(",")})',
+            'is_archived=0 AND price_centavos>0 AND product_id IN (${List.filled(chunk.length, "?").join(",")})',
         whereArgs: chunk,
         orderBy: 'product_id,is_default DESC,name COLLATE NOCASE',
       );
@@ -61,12 +61,17 @@ class ProductUnitRepository {
     return result;
   }
 
-  Future<int?> latestPackageCost(int productId, String packageName) async {
+  Future<int?> latestPackageCost(
+    int productId,
+    String packageName, {
+    int? baseQuantity,
+  }) async {
     final rows = await db.rawQuery(
       '''SELECT unit_cost_centavos FROM inventory_movements
       WHERE product_id=? AND entered_unit_snapshot=? AND unit_cost_centavos IS NOT NULL
+      ${baseQuantity == null ? '' : 'AND base_quantity_per_entered_unit=?'}
       ORDER BY id DESC LIMIT 1''',
-      [productId, packageName],
+      [productId, packageName, ?baseQuantity],
     );
     return rows.isEmpty ? null : rows.single['unit_cost_centavos'] as int?;
   }

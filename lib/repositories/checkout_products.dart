@@ -23,7 +23,7 @@ class CheckoutProducts {
           sales ? 'product_selling_options' : 'products',
           columns: sales ? ['id', 'product_id'] : null,
           where:
-              'is_archived=0 AND id IN (${List.filled(chunk.length, "?").join(",")})',
+              '${sales ? "price_centavos>0 AND " : ""}is_archived=0 AND id IN (${List.filled(chunk.length, "?").join(",")})',
           whereArgs: chunk,
         );
         for (final row in rows) {
@@ -37,5 +37,39 @@ class CheckoutProducts {
       }
     }
     return result;
+  }
+}
+
+class QuickLines {
+  QuickLines(List<UtangItemDraft> items)
+    : lines = items.where((i) => i.isQuick).toList() {
+    for (final i in lines) {
+      final amount = i.quickTotal;
+      if (amount > 0x7fffffffffffffff - total) {
+        throw ArgumentError('Sale total too large.');
+      }
+      total += amount;
+      count += i.quantity;
+    }
+  }
+  final List<UtangItemDraft> lines;
+  int total = 0, count = 0;
+  Future<void> post(
+    DatabaseExecutor tx,
+    String now, {
+    int? cash,
+    int? credit,
+  }) async {
+    for (final i in lines) {
+      await tx.insert('quick_sale_items', {
+        'cash_sale_id': cash,
+        'utang_transaction_id': credit,
+        'name': i.quickName!.trim(),
+        'price': i.unitPriceCentavos,
+        'quantity': i.quantity,
+        'cost': i.quickCost,
+        'created_at': now,
+      });
+    }
   }
 }
