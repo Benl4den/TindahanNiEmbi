@@ -119,6 +119,7 @@ class _State extends State<AppShell> {
   int? pendingConsignmentProductId;
   final _salesRail = ValueNotifier(false);
   final _railExpanded = ValueNotifier(true);
+  final _activityRail = ValueNotifier(false);
   final _restockRail = ValueNotifier(false);
   String get role => widget.role == UserRole.owner ? 'OWNER' : 'STAFF';
 
@@ -285,6 +286,7 @@ class _State extends State<AppShell> {
     _phoneSaleDetailVisible.dispose();
     _salesRail.dispose();
     _railExpanded.dispose();
+    _activityRail.dispose();
     _restockRail.dispose();
     super.dispose();
   }
@@ -490,6 +492,8 @@ class _State extends State<AppShell> {
         ? _salesRail
         : wide && selected == AppDestination.restock
         ? _restockRail
+        : wide && selected == AppDestination.activityLogs
+        ? _activityRail
         : _railExpanded;
     final body = selected == AppDestination.sales
         ? ValueListenableBuilder<bool>(
@@ -854,6 +858,7 @@ class _State extends State<AppShell> {
     AppDestination.activityLogs =>
       widget.role == UserRole.owner
           ? ActivityLogsScreen(
+              storeName: _sidebarStoreName,
               repository: ActivityLogRepository(widget.database),
             )
           : _denied(),

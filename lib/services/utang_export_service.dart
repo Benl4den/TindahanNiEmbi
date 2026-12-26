@@ -127,7 +127,7 @@ class UtangExportService {
     AppRefreshController.instance.dataChanged();
   }
 
-  Future<Uint8List> generate(
+  Future<UtangPdf> generate(
     UtangExportSnapshot snapshot,
     UtangExportKind kind, {
     bool allCustomers = false,
@@ -176,7 +176,9 @@ typedef _PdfRequest = ({
   Uint8List font,
 });
 
-Future<Uint8List> _renderUtangPdf(_PdfRequest request) async {
+typedef UtangPdf = ({Uint8List bytes, int pageCount});
+
+Future<UtangPdf> _renderUtangPdf(_PdfRequest request) async {
   final s = request.snapshot;
   final selected = s.customers
       .where(
@@ -304,8 +306,9 @@ Future<Uint8List> _renderUtangPdf(_PdfRequest request) async {
             );
           }
         }
-        if (productDescriptions.isNotEmpty)
+        if (productDescriptions.isNotEmpty) {
           label = productDescriptions.join('\n\n');
+        }
         final note = (e['utang_note'] as String?)?.trim();
         if (note != null && note.isNotEmpty) label += '\nNote: $note';
         final correctionReason = (e['correction_reason'] as String?)?.trim();
@@ -329,8 +332,9 @@ Future<Uint8List> _renderUtangPdf(_PdfRequest request) async {
           standardMoney(balance),
         ]);
       }
-      if (balance != c['balance'])
+      if (balance != c['balance']) {
         throw StateError('Account balance mismatch.');
+      }
       body.add(
         table(['Date', 'Transaction / item', 'Amount', 'Balance'], rows),
       );
@@ -375,5 +379,6 @@ Future<Uint8List> _renderUtangPdf(_PdfRequest request) async {
       build: (_) => body,
     ),
   );
-  return document.save();
+  final bytes = await document.save();
+  return (bytes: bytes, pageCount: document.document.pdfPageList.pages.length);
 }

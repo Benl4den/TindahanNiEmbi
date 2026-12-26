@@ -24,15 +24,18 @@ class ActivityLogRepository {
 
   Future<List<ActivityLog>> forDate(
     DateTime date, {
+    DateTime? through,
     String? category,
     String query = '',
   }) async {
     final localStart = DateTime(date.year, date.month, date.day);
     final start = localStart.toUtc().toIso8601String();
-    final end = localStart
-        .add(const Duration(days: 1))
-        .toUtc()
-        .toIso8601String();
+    final last = through ?? date;
+    final end = DateTime(
+      last.year,
+      last.month,
+      last.day + 1,
+    ).toUtc().toIso8601String();
     final q = query.trim();
     final conditions = ['created_at>=?', 'created_at<?'];
     final args = <Object?>[start, end];

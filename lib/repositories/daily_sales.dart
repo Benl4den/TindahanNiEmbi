@@ -38,16 +38,17 @@ class SalesGroup {
 }
 
 extension DailySales on CashSaleRepository {
-  Future<List<SoldLine>> soldOn(DateTime day) async {
+  Future<List<SoldLine>> soldOn(DateTime day, {DateTime? through}) async {
+    final last = through ?? day;
     final start = DateTime(
       day.year,
       day.month,
       day.day,
     ).toUtc().toIso8601String();
     final end = DateTime(
-      day.year,
-      day.month,
-      day.day + 1,
+      last.year,
+      last.month,
+      last.day + 1,
     ).toUtc().toIso8601String();
     String query(bool credit) {
       final parent = credit ? 'utang_transaction_id' : 'cash_sale_id';

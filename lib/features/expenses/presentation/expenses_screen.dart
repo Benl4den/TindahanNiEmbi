@@ -17,21 +17,71 @@ import '../../../repositories/expense_repository.dart';
 import '../../../services/auth_service.dart';
 import '../../../widgets/summary_card.dart';
 
+import '../../../core/layout/tablet_layout.dart';
+import '../../../repositories/operations_repository.dart' show SalesRange;
+
+part 'tablet_expenses.dart';
+
+Future<bool> showExpenseEditor(
+  BuildContext context,
+  ExpenseRepository repository,
+  AuthService auth, {
+  Expense? original,
+}) async {
+  final categories = await repository.categories();
+  if (!context.mounted) return false;
+  if (categories.isEmpty) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Add an active expense category first.')),
+    );
+    return false;
+  }
+  return await showDialog<bool>(
+        context: context,
+        builder: (_) => _ExpenseForm(
+          repository: repository,
+          auth: auth,
+          categories: categories,
+          original: original,
+        ),
+      ) ??
+      false;
+}
+
 class ExpensesScreen extends StatefulWidget {
   const ExpensesScreen({
     super.key,
     required this.repository,
     required this.auth,
     this.openAdd = false,
+    this.initialDates,
+    this.initialPeriod = SalesRange.today,
   });
   final ExpenseRepository repository;
   final AuthService auth;
   final bool openAdd;
+  final DateTimeRange? initialDates;
+  final SalesRange initialPeriod;
   @override
   State<ExpensesScreen> createState() => _ExpensesScreenState();
 }
 
 class _ExpensesScreenState extends State<ExpensesScreen> {
+  late DateTimeRange period = widget.initialDates ?? _day(DateTime.now());
+  late SalesRange selectedPeriod = widget.initialPeriod;
+  PaymentMethod? payment;
+  String tab = 'Expense History';
+  bool? tablet;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final wide = TabletLayout.usesSidebar(context);
+    if (wide == tablet) return;
+    tablet = wide;
+    _reload();
+  }
+
+  void update(VoidCallback fn) => setState(fn);
   final search = TextEditingController();
   int? categoryId;
   DateTime? date;
@@ -42,7 +92,6 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
   @override
   void initState() {
     super.initState();
-    _reload();
     if (widget.openAdd) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _edit();
@@ -57,6 +106,13 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
   }
 
   void _reload() {
+    if (tablet == true) {
+      data = widget.repository.list(
+        from: period.start,
+        to: DateUtils.addDaysToDate(period.end, 1),
+      );
+      return;
+    }
     categoryData = widget.repository.categories(activeOnly: false);
     final from = date == null
         ? null
@@ -74,7 +130,9 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
   String money(int value) => standardMoney(value);
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) =>
+      tablet! ? tabletExpenses() : _phoneScreen(context);
+  Widget _phoneScreen(BuildContext context) => Scaffold(
     appBar: AppBar(
       title: const Text('Expenses'),
       actions: [
@@ -325,24 +383,13 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
   }
 
   Future<void> _edit({Expense? original}) async {
-    final categories = await widget.repository.categories();
-    if (!mounted) return;
-    if (categories.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Add an active expense category first.')),
-      );
-      return;
-    }
-    final result = await showDialog<bool>(
-      context: context,
-      builder: (_) => _ExpenseForm(
-        repository: widget.repository,
-        auth: widget.auth,
-        categories: categories,
-        original: original,
-      ),
+    final saved = await showExpenseEditor(
+      context,
+      widget.repository,
+      widget.auth,
+      original: original,
     );
-    if (result == true && mounted) _refresh();
+    if (saved && mounted) _refresh();
   }
 
   Future<void> _details(int id) async {
@@ -350,76 +397,84 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
     if (!mounted) return;
     final action = await showDialog<String>(
       context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('Expense details'),
-        content: SizedBox(
-          width: 600,
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                OverviewBanner(
-                  title: expense.categoryName,
-                  value: money(expense.amountCentavos),
-                  caption:
-                      '${displayRecordReference(expense.reference)} • ${_displayStatus(expense.status)}',
-                  icon: Icons.receipt_long_outlined,
+      builder: (c) => tablet!
+          ? _TabletDetails(expense)
+          : AlertDialog(
+              title: const Text('Expense details'),
+              content: SizedBox(
+                width: 600,
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      OverviewBanner(
+                        title: expense.categoryName,
+                        value: money(expense.amountCentavos),
+                        caption:
+                            '${displayRecordReference(expense.reference)} • ${_displayStatus(expense.status)}',
+                        icon: Icons.receipt_long_outlined,
+                      ),
+                      const SizedBox(height: 20),
+                      _detail('Status', _displayStatus(expense.status)),
+                      _detail('Category', expense.categoryName),
+                      _detail('Amount', money(expense.amountCentavos)),
+                      _detail('Paid via', expense.paymentMethod.label),
+                      if (expense.gcashReference != null)
+                        _detail('GCash Reference', expense.gcashReference!),
+                      _detail(
+                        'Expense date/time',
+                        _when(expense.expenseDateTime.toLocal()),
+                      ),
+                      _detail('Description', expense.description),
+                      if (expense.notes != null)
+                        _detail('Notes', expense.notes!),
+                      if (expense.referenceNo != null)
+                        _detail('Reference No.', expense.referenceNo!),
+                      _detail('Created', _when(expense.createdAt.toLocal())),
+                      if (expense.correctedByReference != null)
+                        _detail(
+                          'Updated record',
+                          displayRecordReference(expense.correctedByReference!),
+                        ),
+                      if (expense.correctionOfReference != null)
+                        _detail(
+                          'Original record',
+                          displayRecordReference(
+                            expense.correctionOfReference!,
+                          ),
+                        ),
+                      if (expense.reason != null)
+                        _detail('Reason', expense.reason!),
+                      if (expense.changedByName != null)
+                        _detail(
+                          expense.status == 'REVERSED'
+                              ? 'Cancelled By'
+                              : 'Fixed By',
+                          expense.changedByName!,
+                        ),
+                      if (expense.changedAt != null)
+                        _detail('Changed', _when(expense.changedAt!.toLocal())),
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 20),
-                _detail('Status', _displayStatus(expense.status)),
-                _detail('Category', expense.categoryName),
-                _detail('Amount', money(expense.amountCentavos)),
-                _detail('Paid via', expense.paymentMethod.label),
-                if (expense.gcashReference != null)
-                  _detail('GCash Reference', expense.gcashReference!),
-                _detail(
-                  'Expense date/time',
-                  _when(expense.expenseDateTime.toLocal()),
+              ),
+              actions: [
+                if (expense.status == 'POSTED')
+                  TextButton(
+                    onPressed: () => Navigator.pop(c, 'reverse'),
+                    child: const Text('Cancel Expense Record'),
+                  ),
+                if (expense.status == 'POSTED')
+                  FilledButton(
+                    onPressed: () => Navigator.pop(c, 'correct'),
+                    child: const Text('Fix Expense Details'),
+                  ),
+                TextButton(
+                  onPressed: () => Navigator.pop(c),
+                  child: const Text('Close'),
                 ),
-                _detail('Description', expense.description),
-                if (expense.notes != null) _detail('Notes', expense.notes!),
-                if (expense.referenceNo != null)
-                  _detail('Reference No.', expense.referenceNo!),
-                _detail('Created', _when(expense.createdAt.toLocal())),
-                if (expense.correctedByReference != null)
-                  _detail(
-                    'Updated record',
-                    displayRecordReference(expense.correctedByReference!),
-                  ),
-                if (expense.correctionOfReference != null)
-                  _detail(
-                    'Original record',
-                    displayRecordReference(expense.correctionOfReference!),
-                  ),
-                if (expense.reason != null) _detail('Reason', expense.reason!),
-                if (expense.changedByName != null)
-                  _detail(
-                    expense.status == 'REVERSED' ? 'Cancelled By' : 'Fixed By',
-                    expense.changedByName!,
-                  ),
-                if (expense.changedAt != null)
-                  _detail('Changed', _when(expense.changedAt!.toLocal())),
               ],
             ),
-          ),
-        ),
-        actions: [
-          if (expense.status == 'POSTED')
-            TextButton(
-              onPressed: () => Navigator.pop(c, 'reverse'),
-              child: const Text('Cancel Expense Record'),
-            ),
-          if (expense.status == 'POSTED')
-            FilledButton(
-              onPressed: () => Navigator.pop(c, 'correct'),
-              child: const Text('Fix Expense Details'),
-            ),
-          TextButton(
-            onPressed: () => Navigator.pop(c),
-            child: const Text('Close'),
-          ),
-        ],
-      ),
     );
     if (!mounted) return;
     if (action == 'correct') await _edit(original: expense);
@@ -667,9 +722,12 @@ class _ExpenseFormState extends State<_ExpenseForm> {
     ],
     changeToken: (categoryId, when, paymentMethod),
     busy: busy,
-    child: _buildContent(context),
+    child: TabletLayout.usesSidebar(context)
+        ? tabletEditor()
+        : _buildContent(context),
   );
 
+  void edit(VoidCallback fn) => setState(fn);
   Widget _buildContent(BuildContext context) => AlertDialog(
     title: Text(
       widget.original == null ? 'Add Expense' : 'Fix Expense Details',
@@ -887,6 +945,10 @@ class _ExpenseFormState extends State<_ExpenseForm> {
       submitted = true;
       error = '';
     });
+    if (!widget.categories.any((c) => c.id == categoryId)) {
+      setState(() => error = 'Choose an active expense category.');
+      return;
+    }
     if (amountError != null ||
         descriptionError != null ||
         reasonError != null ||

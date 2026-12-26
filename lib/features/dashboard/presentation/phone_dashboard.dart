@@ -36,6 +36,10 @@ import '../../cash_sales/presentation/daily_sales_screen.dart';
 import '../../cash_sales/presentation/sale_details_screen.dart';
 import '../../inventory/presentation/inventory_screen.dart';
 
+import '../../../repositories/expense_repository.dart';
+import '../../../services/auth_service.dart';
+import '../../expenses/presentation/expenses_screen.dart';
+
 part 'dashboard_sections.dart';
 part 'tablet_overview.dart';
 
@@ -420,6 +424,32 @@ class _PhoneDashboardState extends State<PhoneDashboard>
     );
   }
 
+  Future<void> _openExpenses(PhoneSalesReport report) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => ExpensesScreen(
+          repository: ExpenseRepository(widget.database),
+          auth: AuthService(widget.database),
+          initialDates: DateTimeRange(
+            start: report.start,
+            end: DateUtils.dateOnly(report.points.last.at),
+          ),
+          initialPeriod: report.range,
+        ),
+      ),
+    );
+    if (mounted) _refresh();
+  }
+
+  Future<void> _addExpense() async {
+    final saved = await showExpenseEditor(
+      context,
+      ExpenseRepository(widget.database),
+      AuthService(widget.database),
+    );
+    if (saved && mounted) _refresh();
+  }
+
   Future<void> _stockIn() async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
@@ -554,8 +584,14 @@ class _PhoneDashboardState extends State<PhoneDashboard>
       fontSize: widget.tabletLayout ? 21 : 19,
       fontWeight: FontWeight.w500,
     );
-    void openDetail(_Detail detail) =>
+    void openDetail(_Detail detail) {
+      if (tablet && detail == _Detail.expenses) {
+        _openExpenses(data.report);
+      } else {
         _showReport(context, widget.database, data, detail);
+      }
+    }
+
     final summary = ready
         ? _FinancialCard(
             tablet: tablet,
@@ -579,7 +615,9 @@ class _PhoneDashboardState extends State<PhoneDashboard>
           stockIn: tablet ? _stockIn : null,
           customerAction: (id) => _chooseAccount(id),
           navigate: (target) {
-            if (target == AppDestination.dailyClosing) {
+            if (tablet && target == AppDestination.expenses) {
+              _addExpense();
+            } else if (target == AppDestination.dailyClosing) {
               _openClosing();
             } else {
               widget.navigate(target);
